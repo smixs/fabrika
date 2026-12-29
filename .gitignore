@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+specs/tla/logs/
+states/
+# копии скиллов ставит df update, исходники в skills/
+/.claude/skills/
+/.agents/skills/

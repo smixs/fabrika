@@ -1,0 +1,6 @@
+# в поставку не идут записи нашей собственной работы
+.df export-ignore
+.claude export-ignore
+.codex export-ignore
+.github/workflows/df.yml export-ignore
+lab export-ignore

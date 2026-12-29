@@ -1,0 +1,14 @@
+{
+  "target": "Trail",
+  "code_paths": [
+    "bin/df"
+  ],
+  "cases": [
+    "Trail.cfg",
+    "Trail-two-owners.cfg=12:OneOwner",
+    "Trail-no-fence.cfg=12:OnlyOwnerWrites",
+    "Trail-call-only.cfg=12:UnansweredVisible",
+    "Trail-pass-anyway.cfg=12:NoPassWithQuestion",
+    "Trail-forever.cfg=12:DeadCanBeReplaced"
+  ]
+}

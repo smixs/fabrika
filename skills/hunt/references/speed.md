@@ -1,0 +1,142 @@
+# Speed and money
+
+The prompts are in the authors' words. The hunt's label is the first line of the PR description.
+
+## 10x
+
+The human says "slow" and doesn't know where. By [Theo](https://x.com/theo/status/2136193758953976207) after a prompt by Tobi Lütke:
+
+```text
+My friend looked at this app and said there's a 10x+ performance win hiding in the runtime. Find it.
+
+Use lots of subagents to hunt everywhere it could be: startup, rendering, network, database, memory, background work. Measure what happens today before you propose anything. No number, no theory.
+
+When you're confident in one, give it its own agent and worktree to build the fix and measure before and after. Test the bad conditions too: huge accounts, slow networks, old devices, a dropped connection.
+
+File PRs for the wins you find. Label all of them "10WH (10x Win Hunt)" at the top of the description.
+
+When the PRs are made, keep a running rank of them by size of win and level of risk (high, medium and low for each)
+```
+
+If it stalls after the first findings, send this once, twice at most:
+
+```text
+these are all impressive wins, but my friend said none of them are the one they found. Keep hunting. If any PRs aren't already at "low risk", tell the agent that owns them to fix the risks where possible. I want as many low risk, high win PRs as possible
+```
+
+If the human named one place and a number, take the short bar. By [Theo](https://youtu.be/vndWIXZtD1A?t=1408) and [Lauren Tan](https://youtu.be/9QQpiqUG7HU?t=224):
+
+```text
+Make (thing) x% faster
+Make (thing) x% smaller
+Make this 100x faster.
+```
+
+- "Lots of subagents" ends at the limit from step 1.
+- Big jumps happen in one operation and not in the whole app. Write what exactly got faster.
+- The measurement includes a check that the answer is the same, byte for byte.
+
+## cost
+
+Needless database trips, large answers, jobs nobody needs. By [Theo](https://x.com/theo/status/2136193763924226372):
+
+```text
+Dig through this codebase for everything that costs us money or makes users wait: repeated database trips, queries that fetch more than they use, missing caches, huge payloads, noisy logs, jobs that run when nobody needs them. Check the providers and bills where you can, ask me asap if you're unable to find this information.
+
+Before any work starts, have a separate agent try to prove each idea wrong. Only build the ones that survive.
+
+Make one small PR per win. Each gets its own subagent, before and after numbers, and someone watching it until CI is green and review comments are handled.
+
+When you run out of ideas, ask a fresh subagent "how else can we trim database trips?" and go again. Stop when two rounds in a row find nothing worth shipping.
+```
+
+The bottleneck is CPU and memory, not the database. By [Theo](https://x.com/theo/status/2136193755938222190):
+
+```text
+Audit my history using agents in this codebase and find places where we were bottlenecked by CPU, RAM and compute availability. How can we optimize our codebase and our workflows to use less compute? Open PRs for all the wins you find, and rank them by size of win and level of risk (high, medium and low). Label them all "COMPUTE WINS" at the top of the description.
+```
+
+- If the human looks at the bills, ask for one number and its date, don't ask for access to the account.
+- The result: database queries per response, before and after.
+- A query that looks needless often checks permissions. Find out what it's for first.
+
+## load
+
+The weight of the first load. By [Pontus Abrahamsson](https://aiforui.dev/prompts):
+
+```text
+Do a production build and record the gzipped initial JS and LCP. Find the biggest dependencies and routes, then lazy-load anything not needed on first paint and prefetch it on hover. Verify nothing breaks, then show a before/after table.
+```
+
+"Make it smaller" isn't enough: set a bar. By [Theo](https://youtu.be/vndWIXZtD1A?t=1202), without the parts about his own project:
+
+```text
+I'm still unhappy with the amount of data that has to be loaded in order to load the app in the default state, especially when on mobile. I would like to do everything in our power to reduce it significantly. I'm thinking by like, 80% or so.
+
+I want you to iterate until you manage to get there. You'll have to be a bit bold here. You shouldn't need to load more than like 300 KB max to see what's going on in this app.
+```
+
+Traffic while the app is running, by [Theo](https://youtu.be/vndWIXZtD1A?t=1137):
+
+```text
+Use a swarm to minimize the total number of bytes sent and received by my application over the wire. Aim for 50% reduction and make PRs as you go. Label all of the PRs in title as "NBR"
+```
+
+Fonts, by [Shu Ding](https://aiforui.dev/prompts):
+
+```text
+Make this site's web fonts load faster without changing how anything looks. Don't touch font-display or the fallback fonts.
+Measure first: the size of each font file and the font bytes each page loads. Then find out what the site actually uses, which characters, weights, axis ranges and OpenType features, and cut each font down to that.
+Split each font into two files: a small core that gets preloaded, and an extended file behind unicode-range that only downloads when a page needs it.
+Pixel-diff the pages before and after and explain every visible difference. When you're done, tell me the bytes before and after, per font and per page.
+```
+
+- Collect the characters of all the site's languages before you cut a font: Uzbek, Kazakh and other letters beyond basic Latin are lost most often.
+- Measure the production build. The development build is several times heavier and lies.
+- Check opening by a direct link: that is what lazy loading breaks.
+- No new jumps: `fix-layout-shift` before and after.
+
+## ci
+
+The checks take too long. By [Theo](https://x.com/theo/status/2136193768747589704), without the parts about his own project:
+
+```text
+I am tired of our CI being so slow. I know we can make it at least 2x faster. Aim for 4x.
+
+Find places to break things up and parallelize.
+
+Open PRs for the wins you find. Label each one "CI Win" at the top of the description, and clearly state the following near the top:
+
+1. The immediate improvement, i.e. "2m31s -> 1m54s (x% reduction)"
+2. Estimated time and cost savings over 30 days in the codebase
+3. Risk associated with merging (high, medium or low)
+
+Rank all the PRs you open in your response to me, sorted by size of win and risk (high win low risk at top).
+```
+
+Where to look, in order:
+
+1. Split the last twenty runs into steps: waiting for a machine, install, build, tests.
+2. First cache the install, then run independent parts in parallel, then select by changed files.
+3. One line per PR: "2m31s → 1m54s, low risk".
+4. The check must not get weaker: break the code on purpose, and it has to turn red. `.df/df mutant` does that.
+
+A paid fast machine is money, so the human decides. Tests written to run one after another share files and ports when they run in parallel: separate them first.
+
+## waits
+
+Where the agents stood idle. By [Theo](https://x.com/theo/status/2136193757372686745):
+
+```text
+Audit my history using agents in this codebase and find places where tool calls were slow. How much time is spent waiting on things? What things can we speed up by 10x? Open PRs for all the wins you find, and rank them by size of win and level of risk (high, medium and low).
+```
+
+The agent wasn't waiting but going in circles. By [Theo](https://youtu.be/vndWIXZtD1A?t=2021):
+
+```text
+I want you to go through my entire history using agents on this machine over the last 30 days. Specifically, I want you to find places where things were inefficient or blocked for arguably silly reasons. Really go deep here. Find the places where agents took longer than you would expect to complete work and highlight those cases so that we can go through them step by step and try to make working with agents in this code base better.
+```
+
+- Read only the logs the human named: they hold other people's names and keys. Numbers and steps go into the report, not the contents.
+- A table: the step, how long it waited, how long it could take. Fix the three most expensive ones.
+- Common causes: the full test suite instead of the touched tests, polling instead of an event, the same error repeated because the refusal text is unclear.

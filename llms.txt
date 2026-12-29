@@ -1,0 +1,26 @@
+# Fabrika
+
+> Fabrika is a Dark Factory: a trust system for coding agents, made of runbooks, skills and hooks. Agents write the code and prove that it works. The human sets the task and decides when to ship. It lives in the repository and works in Claude Code, Codex, bb, Orca, Herdr, Rex and any agent with a shell and git.
+
+- The human's answers and decisions are written down before the code of a new product starts.
+- A TLA+ model checks the logic state by state.
+- The factory breaks the code on purpose, and the tests must catch it.
+- A second agent with a clean context reviews the work.
+- A release needs the human's own words. The factory checks the live version and rolls back a broken one.
+- A mistake that happens twice becomes a check that catches it.
+- 16 hunts speed up, clean up and polish a working app, with numbers before and after.
+- A small fix goes straight to code with a test.
+
+Where to start: say "fabrika" to the agent in any language and ask how it works, how to fit it into an existing project, or how to start from scratch. The front-door skill explains the factory or takes the job: `skills/fabrika/SKILL.md`.
+
+Install: `git clone https://github.com/smixs/fabrika.git ~/fabrika`, then in the project `python3 ~/fabrika/bin/df init`.
+Author: Sergey Shima. License: Apache 2.0.
+
+## Docs
+
+- [README, English](README.md)
+- [README, Russian](README.ru.md)
+- [Runbooks](skills/df-router/references/gates.md)
+- [Rules and the tests that prove them](INVARIANTS.md)
+- [Limits](LIMITS.md)
+- [Decisions](docs/adr)

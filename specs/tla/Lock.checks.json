@@ -1,0 +1,16 @@
+{
+  "target": "Lock",
+  "code_paths": [
+    "bin/df"
+  ],
+  "cases": [
+    "Lock.cfg",
+    "Lock-no-fact.cfg=12:CodeOnlyWhenOpen",
+    "Lock-debt-ignored.cfg=12:DebtStopsCode",
+    "Lock-stale-open.cfg=12:StaleIsClosed",
+    "Lock-trait-ignored.cfg=12:TraitCloses",
+    "Lock-forged-skip.cfg=12:SkipNeedsHuman",
+    "Lock-critical-skip.cfg=12:CriticalNeverSkipped",
+    "Lock-debt-stops-all.cfg=12:PeaceNeverRefused"
+  ]
+}
