@@ -181,7 +181,7 @@ CASES = (
      'AnyHarnessTest.test_program_without_hooks'),
     ('R18', 'out = cwd, re.findall(r"~?/[\\w.@/-]+", cmd)', 'out = cwd, []',
      'PathTest.test_neighbour_project_is_seen'),
-    ('R18', '"~")); out.append(at)', '"~"))',
+    ('R18', '"~"); out.append(at)', '"~")',
      'PathTest.test_neighbour_project_is_seen'),
     ('R18', '            if lone:', '            if False:',
      'PathTest.test_neighbour_project_is_seen'),
@@ -213,10 +213,22 @@ CASES = (
     ("R20", """, f"\\tворота {n}\\t«{r['quote']}»")""", ",)", "AcceptTest.test_update_from_the_russian_version"),
 )
 
+if os.name == "nt":                            # these tests are skipped on the other systems
+    CASES += (
+        ("R1", "stamp = lambda s: s.st_mtime_ns if WIN else", "stamp = lambda s: s.st_ctime_ns if WIN else",
+         "WindowsTest.test_edit_of_the_same_length_is_seen"),
+        ("R1", '.replace(os.sep, "/")', "", "WindowsTest.test_paths_of_git_bash_and_powershell"),
+        ("R1", '"Monitor", "PowerShell")', '"Monitor")', "WindowsTest.test_paths_of_git_bash_and_powershell"),
+        ("R2", "*/WindowsApps/*) p=python;;", "*/WindowsApps/*) p=python3;;", "WindowsTest.test_hooks_without_real_python3"),
+        ("B", "WaitForSingleObject(h, 0) == 258", "WaitForSingleObject(h, 0) == 0", "WindowsTest.test_live_break_is_not_interrupted"),
+        ("B", ', git(pr.root, "hash-object", "--path", f, "--", str(box / f), ok=True))', ",)", "WindowsTest.test_undo_with_autocrlf"),
+        ("R18", r'r"\1:/", x) if WIN else x', r'r"\1:/", x) if False else x', "WindowsTest.test_paths_of_git_bash_and_powershell"),
+    )
+
 
 def run(test, script):
     return subprocess.run(
-        [PYTHON, "-m", "unittest", {"Fla": "test_flags.", "Bre": "test_break.", "Pat": "test_path.", "Acc": "test_accept.", "Any": "test_accept.", "Shi": "test_ship.", "Ret": "test_return."}.get(test[:3], "test_lock.") + test],
+        [PYTHON, "-m", "unittest", {"Fla": "test_flags.", "Bre": "test_break.", "Pat": "test_path.", "Acc": "test_accept.", "Any": "test_accept.", "Shi": "test_ship.", "Ret": "test_return.", "Win": "test_windows."}.get(test[:3], "test_lock.") + test],
         cwd=Path(__file__).resolve().parent,
         env={**os.environ, "DF_TEST_BIN": str(script)},
         capture_output=True, text=True, timeout=60,

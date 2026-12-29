@@ -296,10 +296,10 @@ class PathTest(unittest.TestCase):
         clone = here.root.parent / (here.root.name + "-клон"); self.addCleanup(shutil.rmtree, clone, True)
         repo_git = lambda *a: subprocess.run(["git", "-C", str(clone), *a], capture_output=True, text=True)
         subprocess.run(["git", "clone", "-q", str(there.root), str(clone)], check=True)
-        for n, cmd in enumerate((f"cd ..; cd {clone.name}; python3 fix.py", f"python3 - <<'E'\nopen('{clone}/result.py','w')\nE", f"git -C {clone} status; python3 /tmp/x.py")):
+        for n, cmd in enumerate((f"cd ..; cd {clone.name}; python3 fix.py", f"python3 - <<'E'\nopen('{clone.as_posix()}/result.py','w')\nE", f"git -C {clone.as_posix()} status; python3 /tmp/x.py")):
             here.pre("Bash", command=cmd, code=0); (clone / "result.py").write_text(f"value = {n + 5}\n")
             here.post("Bash", command=cmd, code=2, message="Code changed while the gates were closed: result.py"); (clone / "result.py").write_text("value = 0\n"); here.pre("Bash", command=cmd, code=0); here.post("Bash", command=cmd)
-        (clone / "result.py").write_text("value = 9\n"); self.assertIn("by whom is unknown", here.pre("Bash", command=f"cd {clone}; ls", code=0).stdout)
+        (clone / "result.py").write_text("value = 9\n"); self.assertIn("by whom is unknown", here.pre("Bash", command=f"cd {clone.as_posix()}; ls", code=0).stdout)
         repo_git("add", "-A"); self.assertIn("while the gates were closed", repo_git("commit", "-m", "bypass").stderr)
 
     def test_work_begins_and_ends(self):

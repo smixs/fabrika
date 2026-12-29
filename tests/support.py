@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -63,6 +64,27 @@ def bare():
     storage = tempfile.TemporaryDirectory(); atexit.register(storage.cleanup)
     path = Path(storage.name) / "bin/df"; path.parent.mkdir(); shutil.copyfile(SOURCE, path)
     return path
+
+
+@lru_cache(maxsize=1)
+def windows():
+    """What a program needs on Windows to start at all, and a python3 for the commands in the papers: there it is often a stub of the Store."""
+    storage = tempfile.TemporaryDirectory(); atexit.register(storage.cleanup)
+    (Path(storage.name) / "python3").write_bytes(f'#!/bin/sh\nexec "{Path(PYTHON).as_posix()}" "$@"\n'.encode())
+    sh = Path(subprocess.check_output(["git", "--exec-path"], text=True).strip()).parents[2] / "usr/bin"
+    return {**{k: os.environ[k] for k in ("SYSTEMROOT", "COMSPEC", "PATHEXT", "TEMP", "TMP") if k in os.environ},
+            "PATH": os.pathsep.join((storage.name, str(sh), os.environ["PATH"]))}
+
+
+def kill(p):
+    """Kill the process with everything it started."""
+    if p.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+    else:
+        os.killpg(p.pid, signal.SIGKILL)
+    p.wait()
 
 
 def tla_jar():
@@ -129,6 +151,8 @@ class Repo:
             "JAVA_TOOL_OPTIONS": "-XX:ActiveProcessorCount=2 -Xmx256m",
             "PYTHONUTF8": "1",
         }
+        if os.name == "nt":
+            self.env.update(windows(), USERPROFILE=str(home))
         if jar := tla_jar():
             self.env["TLA_JAR"] = str(jar)
         self.transcript = home / "claude" / "session.jsonl"

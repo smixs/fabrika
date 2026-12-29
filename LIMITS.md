@@ -48,4 +48,7 @@ There is no complete protection on your own machine: the agent runs as your user
 | Gates 9 and 10 were skipped and the commit date was forged | Not held: we take the commit time from git |
 | A release by hand, past `df ship` | Not held. The script will not know which version to go back to |
 
-Checked on macOS. Linux and Windows WSL have not been checked.
+| On Windows a file was changed to the same size and its modification time was set back | Not held: there is no real ctime there, and git does not see such an edit either |
+| On Windows the agent works through PowerShell | Partly: the debt, the commit and the push are held. We read the command as sh, so `Remove-Item` on a file of the gates is not recognized |
+
+Checked on macOS and on native Windows 11 with Git for Windows. Linux and Windows WSL have not been checked.

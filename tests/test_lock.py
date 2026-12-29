@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 import shutil
 import unittest
 
@@ -94,6 +95,7 @@ class LockTest(unittest.TestCase):
         for name in ("letter.txt", "письмо.txt"):
             self.assertTrue((repo.root / name).exists())
 
+    @unittest.skipIf(os.name == "nt", "Windows has no such names, rights or links.")
     def test_undo_restores_link_and_mode(self):
         repo = Repo(self, kind=None)
         repo.write("run.sh", "#!/bin/sh\n"); (repo.root / "run.sh").chmod(0o755)
@@ -210,6 +212,7 @@ class LockTest(unittest.TestCase):
         repo.df("undo", code=0)
         self.assertEqual(repo.git("status", "--short", "--", "result.py").stdout, "")
 
+    @unittest.skipIf(os.name == "nt", "Windows has no such names, rights or links.")
     def test_undo_odd_names_and_rights(self):
         repo = Repo(self, kind=None)
         odd = ('"file.py', "two\nlines.py", "my file.py", '"файл.py', "две\nстроки.py", "мой файл.py")
@@ -225,6 +228,7 @@ class LockTest(unittest.TestCase):
             self.assertEqual((repo.root / name).read_text(), "value = 0\n")
             self.assertEqual((repo.root / name).stat().st_mode & 0o777, 0o600)
 
+    @unittest.skipIf(os.name == "nt", "Windows has no such names, rights or links.")
     def test_ci_sees_odd_name(self):
         repo = Repo(self)
         repo.write('"оплата.py', "payment = 1\n")

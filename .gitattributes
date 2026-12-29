@@ -4,3 +4,6 @@
 .codex export-ignore
 .github/workflows/df.yml export-ignore
 lab export-ignore
+# Python and sh read these files: with CRLF the first line breaks
+bin/df text eol=lf
+*.sh text eol=lf

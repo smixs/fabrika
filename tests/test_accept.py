@@ -3,7 +3,6 @@ import hashlib
 from pathlib import Path
 import subprocess
 import tempfile
-import pty
 import os
 import json
 import shutil
@@ -11,7 +10,7 @@ import unittest
 
 from support import GRILL, PYTHON, SOURCE, Repo
 
-TEST = f"{PYTHON} -B test_result.py"
+TEST = "python3 -B test_result.py"
 WORK = GRILL.replace("python3 result.py", TEST)
 REVIEW = """# Review
 I read the spec and the code, ran the check, broke the starting value: the check turned red.
@@ -66,7 +65,7 @@ class AcceptTest(unittest.TestCase):
         repo = Repo(self, kind=kind); repo.write("other.py", "x = 0\n")
         edit_ok = "import result\nassert result.value == 1\n"
         if kind == "bug":
-            repo.df("run", "test", "--", f"{PYTHON} -B -c 'import result; assert result.value == 1'", code=0)
+            repo.df("run", "test", "--", "python3 -B -c 'import result; assert result.value == 1'", code=0)
         from support import BUG
         repo.write(".df/01-grill.md", BUG.replace("python3 result.py", TEST) if kind == "bug" else WORK)
         repo.df("undo", "other.py"); repo.df("check", code=0, message="The code is open"); repo.hook("UserPromptSubmit", prompt="Go on.", code=0)
@@ -92,7 +91,7 @@ class AcceptTest(unittest.TestCase):
         repo.df("status", code=0, message="an accepted file changed: result.py"); repo.df("check", "9", code=1, message="the code changed after the run")
 
     def test_author_cannot_accept_himself(self):
-        repo = self.work(); repo.df("run", "test", "--", f"{PYTHON} -B -c 'import result; assert result.value == 1'", code=0)
+        repo = self.work(); repo.df("run", "test", "--", "python3 -B -c 'import result; assert result.value == 1'", code=0)
         repo.df("mutant", "bug", "result.py", "= 1", "= 0", "--", TEST, code=0); repo.df("check", "9", code=0); review(repo)
         repo.expect(accept(repo, "a"), 1, "you are the author")
         repo.df("check", "10", code=1, message="the hook did not see", who="invented")
@@ -107,7 +106,7 @@ class AcceptTest(unittest.TestCase):
         repo.expect(accept(repo, "a"), 1, "you are the author"); repo.expect(accept(repo, "a", agent="sub2"), 0, "The review is weak")
 
     def test_other_program_is_strong(self):
-        repo = self.work(); repo.df("run", "test", "--", f"{PYTHON} -B -c 'import result; assert result.value == 1'", code=0)
+        repo = self.work(); repo.df("run", "test", "--", "python3 -B -c 'import result; assert result.value == 1'", code=0)
         repo.df("mutant", "bug", "result.py", "= 1", "= 0", "--", TEST, code=0); repo.df("check", "9", code=0); review(repo)
         self.assertNotIn("The review is weak", repo.expect(accept(repo, "b", prog="codex"), 0, "passed").stdout)
 
@@ -121,7 +120,7 @@ class AcceptTest(unittest.TestCase):
             repo.expect(accept(repo, "b"), 0, "passed")
 
     def test_promised_command_is_run_here(self):
-        repo = self.ready(); review(repo); repo.write(".df/01-grill.md", WORK.replace(TEST, f"{PYTHON} -c 'raise SystemExit(3)'")); repo.df("check", "1", code=0)
+        repo = self.ready(); review(repo); repo.write(".df/01-grill.md", WORK.replace(TEST, "python3 -c 'raise SystemExit(3)'")); repo.df("check", "1", code=0)
         repo.expect(accept(repo, "b"), 1, "code 3")
 
     def test_survived_break_is_a_question(self):
@@ -175,6 +174,9 @@ class AnyHarnessTest(unittest.TestCase):
         repo.git("commit", "-qm", "money")
         for said in ("выкладывай", "ship it"):
             self.assertIn("the human writes this in person", df("say", input=said).stderr)
+        if os.name == "nt":
+            return                           # there is no pseudo-terminal to type the word in
+        import pty
         ours, theirs = pty.openpty(); self.addCleanup(os.close, ours); self.addCleanup(os.close, theirs); os.write(ours, "выкладывай\n".encode())
         self.assertIn("the human writes this in person", df("say", stdin=theirs, more={"CLAUDECODE": "1"}).stderr)      # an agent in a terminal is still not a human
         self.assertIn("word 1", df("say", stdin=theirs).stdout)

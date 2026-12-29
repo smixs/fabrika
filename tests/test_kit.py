@@ -26,7 +26,7 @@ RUSSIAN = {
 
 
 def tree(root):
-    return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file() and ".git/" not in f"{p.relative_to(root)}/"}
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file() and ".git/" not in f"{p.relative_to(root).as_posix()}/"}
 
 
 def files():
@@ -145,7 +145,7 @@ class KitTest(unittest.TestCase):
             (kit / "skills" / f).unlink()
         shutil.rmtree(kit / "skills/gone"); (kit / "skills/alpha/scripts/new.sh").write_text("echo\n")
         repo.df("update", script=kit / "bin/df", code=0, message="mine.md")
-        have = {str(p.relative_to(repo.root / ".claude/skills")) for p in (repo.root / ".claude/skills").rglob("*") if p.is_file()}
+        have = {p.relative_to(repo.root / ".claude/skills").as_posix() for p in (repo.root / ".claude/skills").rglob("*") if p.is_file()}
         self.assertEqual(have, {"alpha/SKILL.md", "alpha/references/mine.md", "alpha/scripts/run.sh", "alpha/scripts/new.sh"})
         self.assertFalse((repo.root / ".agents/skills/gone").exists()); self.assertEqual(repo.df("status", code=0).stdout.count("debt"), 0)
 
