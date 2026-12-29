@@ -8,6 +8,7 @@ import contextlib, datetime, fnmatch, getopt, hashlib, json, os, re, shlex, shut
 from pathlib import Path
 
 VERSION = "0.1.0"
+WIN = os.name == "nt"                        # native Windows with Git for Windows: another lock, no real ctime, sh only from Git
 GATES = {1: "questions", 2: "context, ADR, rules", 3: "TLA+ model", 4: "hosting", 5: "mockup", 6: "spec",
          7: "tasks", 8: "blast radius", 9: "code", 10: "review", 11: "release", 12: "watch"}
 LOCK = range(1, 9)           # the gates before the code
@@ -58,6 +59,7 @@ AGENT_MARKS = re.compile(r"^\s*(\[(?!image\b|pasted\b)[\w .-]{1,40}(?: from [^\]
 STUBS = re.compile(r"\bTODO\b|\bTBD\b|\bFIXME\b|\?\?\?|потом решим|(?:^|[|:])[ \t]*(?:уточнить|заполнить)[ \t.]*(?:$|\|)|<[^<>\n`]*[а-яё][^<>\n]*>|<(?!(?:details|button|input|script|select|video|audio|option|dialog)\b)[a-z]+(?: [a-z]+)+>", re.I | re.M)
 
 now = lambda: datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+stamp = lambda s: s.st_mtime_ns if WIN else s.st_ctime_ns      # on Windows ctime is the creation time
 sha = lambda b: hashlib.sha256(b if isinstance(b, bytes) else b.encode()).hexdigest()
 NOT = r"\b(?:not|never|cannot|nope|without)\b|\w+n['’]t\b|\b(?:do|does|did|is|are|was|were|has|have|wo|ca|could|should|would)nt\b"   # one English "no" for every place where we read the human's words
 norm = lambda s: re.sub(r"\s+", " ", str(s)).strip(" «»\"'“”.").lower()
@@ -92,7 +94,12 @@ def load(p, default=None):
 def save(p, obj):
     p = Path(p); p.parent.mkdir(parents=True, exist_ok=True)
     t = p.with_name(f"{p.name}.{os.getpid()}.tmp")
-    t.write_text(json.dumps(obj, ensure_ascii=False, indent=1) + "\n"); os.replace(t, p)
+    t.write_text(json.dumps(obj, ensure_ascii=False, indent=1) + "\n")
+    for _ in range(50 * WIN):                  # on Windows a file somebody is reading cannot be replaced
+        with contextlib.suppress(PermissionError):
+            os.replace(t, p); return
+        time.sleep(0.02)
+    os.replace(t, p)
 
 
 def jsonl(p):
@@ -144,10 +151,18 @@ class Project:
 
     @contextlib.contextmanager
     def lock(self):
-        import fcntl
         self.shared.mkdir(parents=True, exist_ok=True)
         with open(self.shared / "lock", "w") as f:
-            fcntl.flock(f, fcntl.LOCK_EX)
+            if WIN:
+                import msvcrt
+                while True:                    # LK_LOCK gives up after ten seconds, we wait like flock
+                    try:
+                        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1); break
+                    except OSError:
+                        time.sleep(0.02)
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX)
             yield
 
     def gates(self):
@@ -170,7 +185,7 @@ class Project:
     @property
     def cmd(self):
         """How to call the script from here, even if .df was deleted."""
-        return ".df/df" if (self.df / "df").exists() else f"python3 {self.shared}/df"
+        return "python " * WIN + ".df/df" if (self.df / "df").exists() else f"python{'' if WIN else 3} {shlex.quote(self.shared.as_posix())}/df"
 
     @property
     def algo(self):
@@ -240,7 +255,7 @@ def scan(pr, old):
         except OSError:
             continue
         o = old.get(f)
-        if o and o[0] == s.st_ctime_ns and o[1] == s.st_size:
+        if o and o[0] == stamp(s) and o[1] == s.st_size:
             out[f] = o; continue
         if not is_code(f, pr.root):
             continue
@@ -249,7 +264,7 @@ def scan(pr, old):
             data = os.readlink(p).encode() if mode == 0o120000 else b"nested repo" if p.is_dir() else p.read_bytes()
         except OSError:
             data = b"unreadable"
-        out[f] = [s.st_ctime_ns, s.st_size, h(b"blob %d\0" % len(data) + data).hexdigest(), mode, s.st_mode & 0o777]
+        out[f] = [stamp(s), s.st_size, h(b"blob %d\0" % len(data) + data).hexdigest(), mode, s.st_mode & 0o777]
     return out
 
 
@@ -389,7 +404,7 @@ def loose(pr):
     was, out = (load(pr.state_file) or {}).get("was", {}), set()
     for f in set(was) & dirty(pr) if was else ():
         with contextlib.suppress(OSError):
-            s = os.lstat(pr.root / f); out |= {f} if [s.st_ctime_ns, s.st_size] == was[f] else set()
+            s = os.lstat(pr.root / f); out |= {f} if [stamp(s), s.st_size] == was[f] else set()
     return {f for f in out if not CRITICAL & set(code_traits(pr, {"work": {"base": "HEAD"}}, {f: pr.text(f)}))}
 
 
@@ -638,14 +653,23 @@ def flag_text(q):
 
 # ---------------------------------------------------------------- a break with restore
 
+def running(pid):
+    if WIN:                                    # there os.kill(pid, 0) is not a question but Ctrl+C
+        import ctypes
+        k = ctypes.windll.kernel32; h = k.OpenProcess(0x100000, False, pid)
+        return bool(h) and k.WaitForSingleObject(h, 0) == 258
+    with contextlib.suppress(OSError):
+        return not os.kill(pid, 0)
+    return False
+
+
 def heal_break(pr):
     """Restore the files if the process with the break was killed. While it lives, return the names of the broken files."""
     p = pr.state_file.with_suffix(".break"); b = load(p)
     if not b:
         return {}
-    with contextlib.suppress(OSError):
-        if time.time() - b["t"] < 1000 and not os.kill(b["pid"], 0):
-            return b["files"]
+    if time.time() - b["t"] < 1000 and running(b["pid"]):
+        return b["files"]
     for f, (blob, bad, mtime) in b["files"].items():
         q = pr.root / f
         if sha(q.read_bytes() if q.exists() else b"") == bad:     # someone wrote over the break: we leave their edit alone
@@ -675,9 +699,14 @@ def with_break(pr, files, cmd):
             b = load(p); b["t"] = 0; save(p, b); heal_break(pr)
 
 
+def sh():
+    """The papers hold sh commands. On Windows we take the sh of Git, not cmd.exe."""
+    return shutil.which("sh") or str(Path(git(".", "--exec-path")).parents[2] / "bin/sh.exe")
+
+
 def execute(pr, cmd, limit=900):
     try:
-        r = subprocess.run(cmd, shell=True, cwd=pr.root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+        r = subprocess.run([sh(), "-c", cmd] if WIN else cmd, shell=not WIN, cwd=pr.root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
         return r.returncode, r.stdout.decode(errors="replace")
     except subprocess.TimeoutExpired:
         return 124, f"longer than {limit // 60} minutes"
@@ -803,7 +832,7 @@ def check2(pr, g, m, ci):
     a = pr.text("AGENTS.md"); e += common_errors("AGENTS.md", a); files += ["AGENTS.md", "GLOSSARY.md"]
     e += [f"AGENTS.md: broken link {x}" for x in re.findall(r"\]\(([^)#\s]+)[^)]*\)", a) if "://" not in x and not (pr.root / x).exists()]
     e += [] if len(table(pr.text("GLOSSARY.md"))) > 3 else ["GLOSSARY.md: a table is needed, three words or more"]
-    adrs = {str(p.relative_to(pr.root)): p.read_text(errors="replace") for p in sorted((pr.root / "docs/adr").glob("[0-9]*.md"))}
+    adrs = {p.relative_to(pr.root).as_posix(): p.read_text(errors="replace") for p in sorted((pr.root / "docs/adr").glob("[0-9]*.md"))}
     mine = {f: t for f, t in adrs.items() if g["work"]["adr0"].get(f) != sha(t)}
     if not mine:
         e.append("docs/adr/ has no new decision for this work (docs/adr/0001-name.md)")
@@ -843,7 +872,7 @@ def cfg_split(text):
 
 
 def tlc(jar, d, cfg, tla):
-    meta = Path(os.environ.get("TMPDIR", "/tmp")) / f"df-tlc-{os.getpid()}"
+    meta = Path(os.environ.get("TMPDIR") or os.environ.get("TEMP") or "/tmp") / f"df-tlc-{os.getpid()}"
     try:
         p = subprocess.run(["java", "-XX:+UseSerialGC", "-cp", jar, "tlc2.TLC", "-workers", "1", "-metadir", str(meta), "-config", cfg, tla],
                            cwd=d, capture_output=True, text=True, timeout=600)
@@ -933,7 +962,7 @@ def check3(pr, g, m, ci):
     miss = (work_traits(pr, g, code_traits(pr, g)) & ORDERED) - covered
     e += [f"the trait “{TRAITS[t][1]}” is not checked by any model: “Check” needs Model!Rule" for t in sorted(miss)]
     e += [f"{p}: INVARIANTS.md has no such rule" for p in sorted(props - {x for v in r.values() for x in re.findall(r"\w+!\w+", v[2])})]
-    fs = [str(p.relative_to(pr.root)) for p in sorted((pr.root / "specs/tla").glob("**/*")) if p.suffix in (".tla", ".cfg", ".json")]
+    fs = [p.relative_to(pr.root).as_posix() for p in sorted((pr.root / "specs/tla").glob("**/*")) if p.suffix in (".tla", ".cfg", ".json")]
     return e, fs + ["INVARIANTS.md"]
 
 
@@ -1035,7 +1064,7 @@ def check5(pr, g, m, ci):
         elif not agrees(w.get("text", q)) or not agrees(q):
             bad.append(f"word {n}: this is not a plain yes. If the human wants changes, fix the mockup and show it again. If they agree, let them write briefly: “I like it, go ahead” («нравится, делай»)")
     bad += [] if good else ["“Approval” needs the human's answer to the mockup: Human's answer: “exact words” (word N)"]
-    return e + bad + shots(pr, "before"), ["BRIEF.md", *(str(q.relative_to(pr.root)) for q in sorted((pr.df / "shots").glob("before*.png")))]
+    return e + bad + shots(pr, "before"), ["BRIEF.md", *(q.relative_to(pr.root).as_posix() for q in sorted((pr.df / "shots").glob("before*.png")))]
 
 
 def check6(pr, g, m, ci):
@@ -1335,9 +1364,11 @@ def lock_alive(st):
             + ("open /hooks in Codex and approve the hooks of this project." if name == "Codex" else "restart Claude Code in this folder."))
 
 
+# On Windows python3 is often a stub that offers the Store, and the default encoding is not UTF-8.
+PYTHON = 'p=python3; case "$(command -v python3)" in ""|*/WindowsApps/*) p=python;; esac; PYTHONUTF8=1 "$p"'
 HOOK_CMD = ('d="$(git -C "${CLAUDE_PROJECT_DIR:-.}" rev-parse --path-format=absolute --git-common-dir)/df/df"; '
             '[ -f "$d" ] || d="$(git -C "${CLAUDE_PROJECT_DIR:-.}" rev-parse --show-toplevel)/.df/df"; '
-            '[ -f "$d" ] || { echo "The df kit was deleted, only git and CI guard the code. Bring it back: git checkout -- .df" >&2; exit 1; }; python3 "$d" hook')
+            '[ -f "$d" ] || { echo "The df kit was deleted, only git and CI guard the code. Bring it back: git checkout -- .df" >&2; exit 1; }; ' + PYTHON + ' "$d" hook')
 MARK = "/df/df"
 
 
@@ -1402,7 +1433,7 @@ def hooks_alive(pr):
 GIT_HOOK = """#!/bin/sh
 # df: gates. The project's previous hook lies next to this one as {name}.before-df and runs after it.
 here="$(git rev-parse --path-format=absolute --git-common-dir)"
-if [ -f "$here/df/df" ]; then python3 "$here/df/df" git {name} </dev/null || exit 1
+if [ -f "$here/df/df" ]; then {python} "$here/df/df" git {name} </dev/null || exit 1
 else echo "The df kit was deleted: git checkout -- .df && .df/df update" >&2; exit 1; fi
 # df: end
 old="$(git rev-parse --path-format=absolute --git-common-dir)/hooks/{name}.before-df"
@@ -1452,7 +1483,7 @@ def git_hooks(pr):
     """Install our git hooks and keep the previous ones next to them. git clone does not copy them."""
     skipped = []; hooks = load(pr.shared / "hooks.json") or {}
     for name in ("pre-commit", "pre-push"):
-        p = pr.common / "hooks" / name; p.parent.mkdir(exist_ok=True); text = GIT_HOOK.replace("{name}", name)
+        p = pr.common / "hooks" / name; p.parent.mkdir(exist_ok=True); text = GIT_HOOK.replace("{name}", name).replace("{python}", PYTHON)
         if p.exists() and p.read_text(errors="replace") != text and sha(p.read_text(errors="replace")) != hooks.get(name):
             if OURS.search(p.read_text(errors="replace")):
                 skipped.append(f".git/hooks/{name}"); continue      # you added something of your own to it
@@ -1460,7 +1491,7 @@ def git_hooks(pr):
             if old.exists():
                 os.replace(old, p.with_name(f"{name}.before-df-{int(time.time())}"))
             os.replace(p, old)
-        p.write_text(text); p.chmod(0o755); hooks[name] = sha(text)
+        p.write_bytes(text.encode()); p.chmod(0o755); hooks[name] = sha(text)
     save(pr.shared / "hooks.json", hooks)
     return skipped
 
@@ -1471,7 +1502,7 @@ def install(pr):
     listed = load(pr.df / "installed.json") or {}; skipped = []    # what we installed: {file: checksum}; "" means the file was there before us
     for f in pr.df.rglob("*") if first and pr.df.exists() else ():
         if f.is_file():
-            listed[str(f.relative_to(pr.root))] = ""
+            listed[f.relative_to(pr.root).as_posix()] = ""
 
     seen = set()
 
@@ -1502,8 +1533,8 @@ def install(pr):
             if (pr.root / d / s.parent.name).exists() and not any(x.startswith(f"{d}/{s.parent.name}/") for x in listed):
                 skipped.append(f"{d}/{s.parent.name}"); continue
             for f in sorted(s.parent.rglob("*")):
-                if f.is_file() and not {"__pycache__", "evals"} & set(f.parts) and (known is None or str(f.relative_to(kit.parent)) in known):
-                    put(f"{d}/{s.parent.name}/{f.relative_to(s.parent)}", f.read_bytes())
+                if f.is_file() and not {"__pycache__", "evals"} & set(f.parts) and (known is None or f.relative_to(kit.parent).as_posix() in known):
+                    put(f"{d}/{s.parent.name}/{f.relative_to(s.parent).as_posix()}", f.read_bytes())
     for rel in [x for x in listed if "/skills/" in x and x not in seen] if kit.is_dir() else ():     # the new kit does not have this file
         p = pr.root / rel; h = listed.pop(rel)
         if p.is_file() and hashlib.sha256(p.read_bytes()).hexdigest() == h:
@@ -1540,7 +1571,7 @@ def cmd_init(a):
         pr.shadow.unlink(missing_ok=True)
         g = pr.gates() if not a else {"version": 1, "work": {"id": datetime.datetime.now().strftime("%y%m%d-%H%M%S-%f"), "type": a[0], "title": " ".join(a[1:]), "t": t, "at": now(),
                                     "base": origin(pr, a[0], git(top, "rev-parse", "HEAD")),
-                                    "adr0": {str(p.relative_to(pr.root)): sha(p.read_text(errors="replace")) for p in (pr.root / "docs/adr").glob("[0-9]*.md")}},
+                                    "adr0": {p.relative_to(pr.root).as_posix(): sha(p.read_text(errors="replace")) for p in (pr.root / "docs/adr").glob("[0-9]*.md")}},
              "gates": {}, "runs": {}}
         pr.save_gates(g)
         st = {} if not had else load(pr.state_file); cur = scan(pr, {})
@@ -1830,7 +1861,7 @@ def cmd_undo(a):
                 else:
                     p.write_bytes(data); p.chmod(bits)
             staged = git(pr.root, "ls-files", "-s", "--", f.rstrip("/"), ok=True).split()
-            if old[f] and f not in st.get("gone", []) if not staged else staged[0] == "160000" or f in cur and staged[1] == cur[f][2]:
+            if old[f] and f not in st.get("gone", []) if not staged else staged[0] == "160000" or f in cur and staged[1] in (cur[f][2], git(pr.root, "hash-object", "--path", f, "--", str(box / f), ok=True)):      # with autocrlf git stores other bytes
                 git(pr.root, "reset", "-q", "--", f.rstrip("/"), ok=True)   # we also undo what was staged, but only our own
         st = sync(pr, who)
     print("Brought back: " + ", ".join(todo) + f"\nYour versions: {box}")
@@ -1841,7 +1872,10 @@ def cmd_undo(a):
 
 def tidy(pr, s):
     """Without this machine's paths: the evidence and gates.json live in git, other people read them."""
-    return re.sub(re.escape(str(Path.home())) + r"(?![\w.-])", "~", re.sub(re.escape(str(pr.root)) + r"(?![\w.-])", ".", s))
+    for p, to in ((pr.root, "."), (Path.home(), "~")):
+        for x in {str(p), p.as_posix(), re.sub("^([A-Z]):", lambda m: "/" + m[1].lower(), p.as_posix())}:      # C:\\work, C:/work and /c/work are one folder
+            s = re.sub(re.escape(x) + r"(?![\w.-])", to, s)
+    return s
 
 
 def record_run(pr, label, cmd):
@@ -2044,7 +2078,7 @@ def cmd_uninstall(a):
     for x in ("df", "gates.json", "installed.json"):
         (pr.df / x).unlink(missing_ok=True)
     kept = [*(pr.df / x for x in ("skips.log", "archive", "evidence")), *pr.df.glob("[01][0-9]-*.md")]
-    for f in [y for x in kept for y in ([x] if x.is_file() else x.rglob("*")) if y.is_file() and str(y.relative_to(pr.root)) not in listed]:
+    for f in [y for x in kept for y in ([x] if x.is_file() else x.rglob("*")) if y.is_file() and y.relative_to(pr.root).as_posix() not in listed]:
         to = trash / f.relative_to(pr.root); to.parent.mkdir(parents=True, exist_ok=True); os.replace(f, to)
     for x in [*pr.shared.glob("undo"), *pr.shared.glob("df.*")]:
         trash.mkdir(exist_ok=True); os.replace(x, trash / x.name)
@@ -2292,6 +2326,16 @@ def harmless(cmds, root):
     return True
 
 
+def within(f, root):
+    """The file name inside the project, the way git writes it."""
+    return os.path.relpath(os.path.realpath(f), os.path.realpath(root)).replace(os.sep, "/")
+
+
+def full(at, x):
+    """The path from the command. Git Bash on Windows writes C:/work as /c/work."""
+    return os.path.join(at, os.path.expanduser(re.sub(r"^/([a-zA-Z])(?=/|$)", r"\1:/", x) if WIN else x))
+
+
 def targets(tool, ti, cwd, cmds=()):
     """The files the tool is clearly about to write."""
     if tool == "apply_patch":
@@ -2303,12 +2347,12 @@ def targets(tool, ti, cwd, cmds=()):
         for w, red in cmds:
             _, a = unwrap(w); name = os.path.basename(a[0]) if a else ""; opt = [x for x in a[1:] if x.startswith("-")]; arg = [x for x in a[1:] if not x.startswith("-")]
             if name == "cd":
-                at = os.path.join(at, os.path.expanduser(arg[0])) if arg else os.path.expanduser("~")
+                at = full(at, arg[0]) if arg else os.path.expanduser("~")
             found = [*red, *(arg if name == "tee" else ())]
             if name in ("sed", "perl") and any(re.match(r"-[a-zA-Z]*i|--in-place", x) for x in opt):
                 found += [x for x in arg if os.path.isfile(os.path.join(at, x))]
-            t += [os.path.join(at, os.path.expanduser(x)) for x in found if x and not x.startswith("/dev/") and "$" not in x and "`" not in x]
-    return [os.path.join(cwd, os.path.expanduser(x.strip())) for x in t if x.strip()]
+            t += [full(at, x) for x in found if x and not x.startswith("/dev/") and "$" not in x and "`" not in x]
+    return [full(cwd, x.strip()) for x in t if x.strip()]
 
 
 def places(cmd, cmds, cwd):
@@ -2317,9 +2361,9 @@ def places(cmd, cmds, cwd):
     for w, _ in cmds:
         _, a = unwrap(w)
         if a and a[0] in ("cd", "pushd"):
-            at = os.path.join(at, os.path.expanduser(a[1] if len(a) > 1 else "~")); out.append(at)
-        out += [os.path.join(at, x) for x in a[1:] if "/" in x or x == ".." or a[0] == "git"]
-    return [x for x in (os.path.expanduser(x) for x in out) if os.path.exists(x)]
+            at = full(at, a[1] if len(a) > 1 else "~"); out.append(at)
+        out += [full(at, x) for x in a[1:] if "/" in x or x == ".." or a[0] == "git"]
+    return [x for x in (full(cwd, x) for x in out) if os.path.exists(x)]
 
 
 def deny(msg, ev="PreToolUse", prog="codex"):
@@ -2383,7 +2427,7 @@ def cmd_hook(a):
         deny(msg, ev, prog)
 
     cwd = d.get("cwd") or os.getcwd(); sub = d.get("agent_id") or ""; top = d.get("session_id") if sub and me(d) == sub else me(d); pre, post_ = ev == "PreToolUse", ev.startswith("PostToolUse")
-    cmd = str(ti.get("command") or "") if tool in ("Bash", "Monitor") else ""; cmds = shell(cmd)
+    cmd = str(ti.get("command") or "").replace(*("\\", "/") if tool == "PowerShell" else ("", "")) if tool in ("Bash", "Monitor", "PowerShell") else ""; cmds = shell(cmd)
     want = targets(tool, ti, cwd, cmds); who = sub if sub and prog == "codex" and top == d.get("session_id") else top      # in Codex a subagent is a separate session for its commands
     for p in [cwd, os.environ.get("CLAUDE_PROJECT_DIR") or cwd, os.getcwd(), *want, *places(cmd, cmds, cwd)]:
         while not os.path.isdir(p):
@@ -2429,7 +2473,7 @@ def cmd_hook(a):
             if n:
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": ev, "additionalContext": f"df: the answer “{v[:60]}” is word {n}"}}, ensure_ascii=False))
 
-    writes_code = [f for f in want if (q := Project.at(os.path.dirname(f) if os.path.isdir(os.path.dirname(f)) else cwd)) and is_code(os.path.relpath(os.path.realpath(f), os.path.realpath(q.root)), q.root)]
+    writes_code = [f for f in want if (q := Project.at(os.path.dirname(f) if os.path.isdir(os.path.dirname(f)) else cwd)) and is_code(within(f, q.root), q.root)]
     risky = not (tool in READ_TOOLS or cmd and harmless(cmds, cwd) or tool in ("Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch") and not writes_code)
     todo = {str(y.root): y for p in prs.values() for y in worktrees(p)} if risky and not writes_code else prs; say = []
     for x in todo.values():
@@ -2479,7 +2523,7 @@ def cmd_hook(a):
             f = os.path.realpath(f)
             if not f.startswith(os.path.realpath(x.root) + os.sep):
                 continue
-            rel = os.path.relpath(f, os.path.realpath(x.root))
+            rel = within(f, x.root)
             if rel in GUARDED or rel in (".df/gates.json", ".df/skips.log") or rel.startswith(".git/"):
                 no(f"{rel} is edited only by the script or the human. Commands: {x.cmd} status, {x.cmd} check N")
             kind_ = is_code(rel, x.root)
@@ -2545,4 +2589,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    if WIN and not sys.flags.utf8_mode:        # the papers, the git output and the words of the human are UTF-8
+        sys.exit(subprocess.call([sys.executable, "-X", "utf8", *sys.argv]))
     sys.exit(main(sys.argv[1:]))

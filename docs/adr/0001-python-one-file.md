@@ -11,4 +11,5 @@ Decision: Python 3.9+, the standard library only. On macOS git comes together wi
 
 ## Consequences
 - About 40 ms to start on every tool call.
+- Native Windows runs the same file. There the hooks take `python` if `python3` is the stub of the Store, and the commands from the papers go to the `sh` of Git for Windows.
 - `df` is already a system command, so we call the script by its full path: `.df/df status`.

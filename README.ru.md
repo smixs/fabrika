@@ -50,6 +50,8 @@ cd мой-проект && python3 ~/fabrika/bin/df init
 
 Перезапустите Claude Code. В Codex откройте `/hooks` и подтвердите хуки.
 
+На Windows нужны Python и [Git for Windows](https://gitforwindows.org). Запускайте команды в Git Bash и пишите `python` вместо `python3`, а `python .df/df` вместо `.df/df`.
+
 ## С чего начать
 
 Скажите агенту **«фабрика»** и попросите одно из трёх:

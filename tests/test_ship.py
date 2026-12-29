@@ -3,7 +3,7 @@ import datetime
 import json
 import unittest
 
-from support import BUG, PYTHON, Repo
+from support import BUG, Repo
 from test_accept import TEST, accept, edit, review
 
 DEPLOY = """---
@@ -35,11 +35,11 @@ class ShipTest(unittest.TestCase):
         repo = Repo(self, kind="feature"); self.live = repo.tmp / "live"; self.live.mkdir()
         (self.live / "deploy.sh").write_text('cp "$(dirname "$0")/now" "$(dirname "$0")/old" 2>/dev/null\n' + deploy + "\n")
         (self.live / "back.sh").write_text('cp "$(dirname "$0")/old" "$(dirname "$0")/now"\n'); (self.live / "now").write_text("guests empty\n"); (self.live / "old").write_text("guests empty\n")
-        repo.write("DEPLOY.md", DEPLOY.format(day=datetime.date.today(), live=self.live)); self.finish(repo, 1); return repo
+        repo.write("DEPLOY.md", DEPLOY.format(day=datetime.date.today(), live=self.live.as_posix())); self.finish(repo, 1); return repo
 
     def finish(self, repo, value):
         """Bring the work to the review and save it."""
-        repro = f"{PYTHON} -B -c 'import result; assert result.value == {value}'"; repo.df("run", "test", "--", repro, code=0, message="exit=1")
+        repro = f"python3 -B -c 'import result; assert result.value == {value}'"; repo.df("run", "test", "--", repro, code=0, message="exit=1")
         repo.write(".df/01-grill.md", BUG.replace("python3 result.py", TEST)); repo.df("check", code=0, message="The code is open"); repo.hook("UserPromptSubmit", prompt="Go on.", code=0)
         edit(repo, "test_result.py", f"import result\nassert result.value == {value}\n"); edit(repo, "result.py", f"value = {value}\n"); repo.df("run", "test", "--", repro, code=0, message="exit=0")
         repo.df("mutant", "bug", "result.py", f"= {value}", "= 0", "--", TEST, code=0); repo.df("check", "9", code=0)

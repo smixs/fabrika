@@ -1,13 +1,12 @@
 """A break with restore: caught, not caught, the process killed, someone else's edit on top."""
 import json
-import signal
 import subprocess
 import time
 import unittest
 
-from support import PYTHON, Repo
+from support import PYTHON, Repo, kill
 
-CHECK = f"{PYTHON} -c 'import result; assert result.value == 0'"
+CHECK = "python3 -c 'import result; assert result.value == 0'"
 
 
 class BreakTest(unittest.TestCase):
@@ -29,15 +28,12 @@ class BreakTest(unittest.TestCase):
         """A process in the middle of a break."""
         p = subprocess.Popen([PYTHON, self.repo.root / ".df/df", "mutant", "R1", "result.py", "= 0", "= 1", "--", "grep -q 0 result.py || sleep 30"], cwd=self.repo.root,
                              env={**self.repo.env, "DF_AGENT": "a"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        self.addCleanup(kill, p)
         for _ in range(200):
             if self.file.read_text() == "value = 1\n":
                 return p
             time.sleep(0.05)
         self.fail("the break did not start")
-
-    def stop(self, p):
-        import os
-        os.killpg(p.pid, signal.SIGKILL); p.wait()
 
     def test_neighbour_has_no_debt_and_killed_process_heals(self):
         p = self.broken()
@@ -45,13 +41,13 @@ class BreakTest(unittest.TestCase):
         self.assertEqual(self.repo.state()["debt"], {})
         self.repo.git("add", "result.py")
         self.repo.expect(self.repo.run("git", "commit", "-qm", "foreign code"), 1, "broken code")
-        self.stop(p)
+        kill(p)
         self.repo.post("Bash", command="python3 x.py", who="b", code=0)
         self.assertEqual(self.file.read_text(), "value = 0\n")
         self.assertEqual(self.repo.state()["debt"], {})
 
     def test_foreign_edit_over_break_survives(self):
-        p = self.broken(); self.stop(p)
+        p = self.broken(); kill(p)
         self.file.write_text("value = 7\n"); self.repo.df("status", code=0)
         self.assertEqual(self.file.read_text(), "value = 7\n")
         self.assertIn("the previous text", (self.repo.shared / "journal.log").read_text())

@@ -2,13 +2,12 @@
 import json
 import os
 from pathlib import Path
-import signal
 import subprocess
 import time
 import unittest
 from unittest import mock
 
-from support import ADR, BUG, GRILL, PYTHON, SOURCE, Repo
+from support import ADR, BUG, GRILL, PYTHON, SOURCE, Repo, kill
 from test_accept import TEST, accept, edit
 from test_path import RADIUS, SPEC, TASKS, png, project
 from test_ship import WATCH, WORD, ShipTest
@@ -44,7 +43,7 @@ class ReturnTest(unittest.TestCase):
 
     def test_change_of_mind_during_recheck(self):
         repo = self.prepared(); grill = repo.root / ".df/01-grill.md"; line = {"n": 999, "t": 4e9, "at": "", "src": "prompt", "text": "stop", "wt": next(repo.shared.glob("wt-*.json")).name}
-        (repo.tmp / "stop.json").write_text(json.dumps(line) + "\n"); self.again(repo, f"cat {repo.tmp}/stop.json >> .git/df/human.jsonl")
+        (repo.tmp / "stop.json").write_text(json.dumps(line) + "\n"); self.again(repo, f"cat {repo.tmp.as_posix()}/stop.json >> .git/df/human.jsonl")
         self.ship(repo, 1, "the human wrote something else later"); self.assertEqual(self.now(), "guests empty\n")
 
     def test_recheck_that_writes_code(self):
@@ -154,7 +153,7 @@ class ReturnTest(unittest.TestCase):
         repo.git("-c", "core.hooksPath=/dev/null", "commit", "-qam", "the old edit goes in"); self.assertIn("money", repo.df("status", code=0).stdout)
 
     def test_code_written_by_run_has_author(self):
-        repo = Repo(self, kind="feature"); repro = f"{PYTHON} -B -c 'import result; assert result.value == 1'"; repo.df("run", "test", "--", repro, code=0)
+        repo = Repo(self, kind="feature"); repro = "python3 -B -c 'import result; assert result.value == 1'"; repo.df("run", "test", "--", repro, code=0)
         repo.write(".df/01-grill.md", BUG.replace("python3 result.py", repro)); repo.df("check", code=0); repo.hook("UserPromptSubmit", prompt="Go on.", code=0)
         cmd = ".df/df run generate -- 'echo \"value = 1\" > result.py'"; repo.pre("Bash", command=cmd, code=0); repo.df("run", "generate", "--", 'echo "value = 1" > result.py', code=0); repo.post("Bash", command=cmd, code=0)
         repo.df("run", "test", "--", repro, code=0); repo.df("mutant", "bug", "result.py", "= 1", "= 0", "--", repro, code=0); repo.df("check", "9", code=0)
@@ -188,7 +187,7 @@ class ReturnTest(unittest.TestCase):
             if "value = 1" in (repo.root / "result.py").read_text():
                 break
             time.sleep(0.1)
-        os.killpg(p.pid, signal.SIGKILL); p.wait()
+        kill(p)
 
     def test_break_never_leaks_into_next_run(self):
         repo = Repo(self); repo.open_short(); self.kill_break(repo)
@@ -260,12 +259,12 @@ class ReturnTest(unittest.TestCase):
     def test_one_word_one_version(self):
         repo = self.accepted(); repo.words("skip gate 10"); repo.alive(); repo.df("skip", "10", "skip gate 10", code=0); repo.write(".df/12-watch.md", WATCH)
         self.ship(repo, 0, "answers"); first = self.now(); repo.df("ship", WORD, code=0, message="answers")
-        edit(repo, "result.py", "value = 1\n# second\n"); repo.df("run", "test", "--", f"{PYTHON} -B -c 'import result; assert result.value == 1'", code=0); repo.df("mutant", code=0); repo.df("check", "9", code=0); repo.git("add", "-A"); repo.git("commit", "-qm", "second")
+        edit(repo, "result.py", "value = 1\n# second\n"); repo.df("run", "test", "--", "python3 -B -c 'import result; assert result.value == 1'", code=0); repo.df("mutant", code=0); repo.df("check", "9", code=0); repo.git("add", "-A"); repo.git("commit", "-qm", "second")
         repo.alive(); repo.df("ship", WORD, code=1, message="was said before"); self.assertEqual(self.now(), first); time.sleep(1.1); self.ship(repo, 0, "answers"); self.assertNotEqual(self.now(), first)
 
     def test_word_before_the_version_it_ships(self):
         repo = self.accepted(); repo.words("skip gate 10"); repo.alive(); repo.df("skip", "10", "skip gate 10", code=0); repo.write(".df/12-watch.md", WATCH); repo.words(WORD)
-        edit(repo, "result.py", "value = 1\n# second\n"); repo.df("run", "test", "--", f"{PYTHON} -B -c 'import result; assert result.value == 1'", code=0); repo.df("mutant", code=0); repo.df("check", "9", code=0); repo.git("add", "-A"); repo.git("commit", "-qm", "second")
+        edit(repo, "result.py", "value = 1\n# second\n"); repo.df("run", "test", "--", "python3 -B -c 'import result; assert result.value == 1'", code=0); repo.df("mutant", code=0); repo.df("check", "9", code=0); repo.git("add", "-A"); repo.git("commit", "-qm", "second")
         repo.alive(); repo.df("ship", WORD, code=1, message="was said before"); self.assertEqual(self.now(), "guests empty\n"); time.sleep(1.1); self.ship(repo, 0, "answers")
 
     def test_word_before_commit_when_all_is_skipped(self):

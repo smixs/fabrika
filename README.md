@@ -50,6 +50,8 @@ cd my-project && python3 ~/fabrika/bin/df init
 
 Restart Claude Code. In Codex, open `/hooks` and approve the hooks.
 
+On Windows you need Python and [Git for Windows](https://gitforwindows.org). Run the commands in Git Bash and write `python` instead of `python3`, and `python .df/df` instead of `.df/df`.
+
 ## Where to start
 
 Say **"fabrika"** to your agent and ask for one of three things:
