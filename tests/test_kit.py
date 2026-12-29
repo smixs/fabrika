@@ -99,6 +99,10 @@ class KitTest(unittest.TestCase):
         done = subprocess.run([old[0], "-c", "import sys; compile(open(sys.argv[1], encoding='utf-8').read(), 'df', 'exec')", str(ROOT / "bin/df")], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
 
+    def test_script_names_its_encoding(self):
+        """Without this line Python 3.9 on Windows breaks a long line in the middle of a Russian letter and does not start."""
+        self.assertEqual((ROOT / "bin/df").read_text(encoding="utf-8").splitlines()[1], "# coding: utf-8")
+
     def test_russian_does_not_come_back(self):
         """Everything we ship is English. Outside the quoted words of the human in skills, a file has only the Russian lines that RUSSIAN allows."""
         for f in files():

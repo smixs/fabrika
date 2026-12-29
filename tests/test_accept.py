@@ -166,7 +166,7 @@ class AnyHarnessTest(unittest.TestCase):
         """An agent program without hooks: the review and the human's word are still possible, git holds the commit."""
         repo = Repo(self, kind=None); repo.df("init", script=repo.script, code=0); repo.git("add", "-A"); repo.git("commit", "-qm", "kit"); repo.env.pop("CLAUDECODE")
         env = {k: v for k, v in repo.env.items() if k != "DF_AGENT"}
-        df = lambda *a, **k: subprocess.run([PYTHON, repo.root / ".df/df", *a], cwd=repo.root, env={**env, **k.pop("more", {})}, capture_output=True, text=True, **k)
+        df = lambda *a, **k: subprocess.run([PYTHON, repo.root / ".df/df", *a], cwd=repo.root, env={**env, **k.pop("more", {})}, capture_output=True, encoding="utf-8", **k)
         repo.write("result.py", "payment = 1\n"); repo.git("add", "-A"); repo.expect(repo.run("git", "commit", "-qm", "money"), 1, "there was no review")
         for paper in (LIGHT_RU, LIGHT):
             shutil.rmtree(repo.root / ".df/archive", ignore_errors=True); repo.expect(repo.run("git", "commit", "-qm", "money"), 1, "there was no review")

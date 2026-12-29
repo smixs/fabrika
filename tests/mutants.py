@@ -231,7 +231,7 @@ def run(test, script):
         [PYTHON, "-m", "unittest", {"Fla": "test_flags.", "Bre": "test_break.", "Pat": "test_path.", "Acc": "test_accept.", "Any": "test_accept.", "Shi": "test_ship.", "Ret": "test_return.", "Win": "test_windows."}.get(test[:3], "test_lock.") + test],
         cwd=Path(__file__).resolve().parent,
         env={**os.environ, "DF_TEST_BIN": str(script)},
-        capture_output=True, text=True, timeout=60,
+        capture_output=True, encoding="utf-8", timeout=60,
     )
 
 

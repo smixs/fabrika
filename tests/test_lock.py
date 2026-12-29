@@ -174,7 +174,7 @@ class LockTest(unittest.TestCase):
     def turn(self, repo, command, who="a"):
         """A real command between two hook calls."""
         repo.pre("Bash", command=command, who=who, code=0)
-        repo.expect(repo.run("bash", "-c", command, who=who), 0)
+        repo.expect(repo.run("sh", "-c", command, who=who), 0)
         return repo.post("Bash", command=command, who=who)
 
     def test_switch_to_branch_without_kit(self):

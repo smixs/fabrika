@@ -76,4 +76,13 @@ cd мой-проект && python3 ~/fabrika/bin/df init
 
 Сергей Шима. Вся схема большой фабрики в докладе [«Dark Factory: вся схема, все секреты AI SDLC»](https://youtu.be/HZXkTetyarU).
 
-Лицензия [Apache 2.0](LICENSE), имя автора в [NOTICE](NOTICE). Чужие скиллы и их лицензии в [LICENSES.md](LICENSES.md).
+## Контрибьюторы
+
+- [@eseninik](https://github.com/eseninik): поиск подменённых функций больше не зависает ([#1](https://github.com/smixs/fabrika/pull/1))
+- [@IbrohimBahodirov](https://github.com/IbrohimBahodirov): фабрика работает на обычной Windows ([#2](https://github.com/smixs/fabrika/pull/2))
+
+Присылайте пул-реквест: вольём, и ваше имя будет здесь.
+
+## Лицензия
+
+[Apache 2.0](LICENSE), имя автора в [NOTICE](NOTICE). Чужие скиллы и их лицензии в [LICENSES.md](LICENSES.md).

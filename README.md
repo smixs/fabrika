@@ -76,4 +76,13 @@ From there the factory leads: it asks questions, picks the skills and shows the 
 
 Sergey Shima. The full scheme of the big factory is in the talk [Dark Factory: the whole scheme, all the secrets of AI SDLC](https://youtu.be/HZXkTetyarU) (in Russian).
 
+## Contributors
+
+- [@eseninik](https://github.com/eseninik): the search for replaced functions no longer hangs ([#1](https://github.com/smixs/fabrika/pull/1))
+- [@IbrohimBahodirov](https://github.com/IbrohimBahodirov): the factory runs on native Windows ([#2](https://github.com/smixs/fabrika/pull/2))
+
+Send a pull request: once it is merged, your name goes here.
+
+## License
+
 [Apache 2.0](LICENSE), with the author named in [NOTICE](NOTICE). Skills by other authors and their licenses are in [LICENSES.md](LICENSES.md).

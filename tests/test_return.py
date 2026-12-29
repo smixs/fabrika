@@ -86,15 +86,15 @@ class ReturnTest(unittest.TestCase):
         repo = self.prepared(); env = {k: v for k, v in repo.env.items() if k != "CLAUDECODE"}; (repo.root / ".df/10-review.md").write_text((repo.root / ".df/10-review.md").read_text() + "\nlooking again\n")
         def codex(thread, *a, sub=None):
             data = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": ".df/df check 10"}, "session_id": "root", "cwd": str(repo.root), **({"agent_id": sub} if sub else {})}
-            subprocess.run([PYTHON, str(repo.shared / "df"), "hook", "codex"], cwd=repo.root, env=env, input=json.dumps(data), text=True, capture_output=True)
-            return subprocess.run([PYTHON, ".df/df", "check", "10"], cwd=repo.root, env={**env, "CODEX_THREAD_ID": thread}, text=True, capture_output=True)
+            subprocess.run([PYTHON, str(repo.shared / "df"), "hook", "codex"], cwd=repo.root, env=env, input=json.dumps(data), encoding="utf-8", capture_output=True)
+            return subprocess.run([PYTHON, ".df/df", "check", "10"], cwd=repo.root, env={**env, "CODEX_THREAD_ID": thread}, encoding="utf-8", capture_output=True)
         path = next(repo.shared.glob("wt-*.json")); path.write_text(json.dumps({**json.loads(path.read_text()), "authors": {"root": "codex"}}))
         self.assertIn("you are the author", codex("root").stderr)
         for extra in ({}, {"CODEX_THREAD_ID": "kid"}):      # a subagent wrote it: the main session is an author too, even if the hook inherited the subagent's number
             path.write_text(json.dumps({**json.loads(path.read_text()), "authors": {}})); (repo.root / "result.py").write_text("value = 1\n")
             for ev, body in (("PreToolUse", None), ("PostToolUse", f"value = 1  # new {len(extra)}\n")):
                 body and (repo.root / "result.py").write_text(body)
-                subprocess.run([PYTHON, str(repo.shared / "df"), "hook", "codex"], cwd=repo.root, env={**env, **extra}, text=True, capture_output=True,
+                subprocess.run([PYTHON, str(repo.shared / "df"), "hook", "codex"], cwd=repo.root, env={**env, **extra}, encoding="utf-8", capture_output=True,
                                input=json.dumps({"hook_event_name": ev, "tool_name": "apply_patch", "tool_input": {"command": "*** Update File: result.py"}, "session_id": "root", "agent_id": "kid", "cwd": str(repo.root)}))
             self.assertEqual(json.loads(path.read_text())["authors"], {"root/kid": "codex"})
         (repo.root / "result.py").write_text("value = 1\n"); path.write_text(json.dumps({**json.loads(path.read_text()), "authors": {"root": "codex"}})); out = codex("child", sub="child"); self.assertIn("The review is weak", out.stdout, out.stderr)
@@ -225,9 +225,9 @@ class ReturnTest(unittest.TestCase):
         mine = {".claude/settings.json": b'{"model": "x"}\r\n', ".codex/hooks.json": b'{"hooks": {}}\n'}
         for f, b in mine.items():
             (repo.root / f).parent.mkdir(exist_ok=True); (repo.root / f).write_bytes(b)
-        repo.df("init", "feature", "Line", script=repo.script, code=0); (repo.root / ".df/df").write_text((repo.root / ".df/df").read_text() + "# my mark\n")
-        repo.df("update", script=repo.script, code=0, message="the previous .df/df is in"); self.assertTrue(any("my mark" in p.read_text() for p in repo.shared.glob("df.*")))
-        repo.words("удали набор df"); repo.df("uninstall", "удали набор df", code=0); self.assertTrue(any("my mark" in p.read_text() for p in repo.root.glob(".git/df-removed-*/df.*")))
+        repo.df("init", "feature", "Line", script=repo.script, code=0); (repo.root / ".df/df").write_text((repo.root / ".df/df").read_text(encoding="utf-8") + "# my mark\n", encoding="utf-8")
+        repo.df("update", script=repo.script, code=0, message="the previous .df/df is in"); self.assertTrue(any("my mark" in p.read_text(encoding="utf-8") for p in repo.shared.glob("df.*")))
+        repo.words("удали набор df"); repo.df("uninstall", "удали набор df", code=0); self.assertTrue(any("my mark" in p.read_text(encoding="utf-8") for p in repo.root.glob(".git/df-removed-*/df.*")))
         self.assertEqual({f: (repo.root / f).read_bytes() for f in mine}, mine)
 
     def test_honest_work_is_not_stopped(self):

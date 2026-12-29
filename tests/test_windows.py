@@ -20,7 +20,7 @@ class WindowsTest(unittest.TestCase):
     def test_paths_of_git_bash_and_powershell(self):
         """/c/work and C:\\work are the same folder, and PowerShell is a shell too."""
         repo = Repo(self); file = repo.root / "result.py"; bash = "/" + file.as_posix()[0].lower() + file.as_posix()[2:]
-        for command in (f"echo x > {bash}", f"echo x > {file.as_posix()}"):
+        for command in (f'echo x > "{bash}"', f'echo x > "{file.as_posix()}"'):
             repo.pre("Bash", command=command, cwd=repo.tmp, code=2)
         repo.pre(target=str(file), code=2); repo.pre(target=str(repo.root / ".df" / "gates.json"), code=2, message=".df/gates.json is edited only by")
         repo.pre("PowerShell", command="git commit --no-verify -m x", code=0)

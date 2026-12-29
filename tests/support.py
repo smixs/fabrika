@@ -81,7 +81,7 @@ def kill(p):
     if p.poll() is not None:
         return
     if os.name == "nt":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, check=True)
     else:
         os.killpg(p.pid, signal.SIGKILL)
     p.wait()
@@ -172,7 +172,7 @@ class Repo:
     def run(self, *args, cwd=None, who="a", data=""):
         return subprocess.run([str(a) for a in args], cwd=cwd or self.root,
                               env={**self.env, "DF_AGENT": who}, input=data,
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, encoding="utf-8", timeout=60)
 
     def expect(self, proc, code, message=None):
         output = proc.stdout + proc.stderr
@@ -222,7 +222,7 @@ class Repo:
     def alive(self):
         """The hook has seen this call: without it check and skip rightly refuse."""
         path, = self.shared.glob("wt-*.json")
-        path.write_text(json.dumps({**json.loads(path.read_text()), "hook_at": time.time()}), encoding="utf-8")
+        path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "hook_at": time.time()}), encoding="utf-8")
 
     def open_short(self):
         self.write(".df/01-grill.md", GRILL)
@@ -231,12 +231,12 @@ class Repo:
 
     def state(self):
         path, = self.shared.glob("wt-*.json")
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
 
     def expire(self, remaining=0, task="task"):
         path = self.shared / "claims.json"
         if path.exists():
-            claims = json.loads(path.read_text())
+            claims = json.loads(path.read_text(encoding="utf-8"))
             if task in claims:
                 # A negative time is surely over, a large positive one is still valid.
                 claims[task]["until"] = 4_000_000_000 if remaining > 0 else 0

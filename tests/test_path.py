@@ -294,7 +294,7 @@ class PathTest(unittest.TestCase):
         """The session is open in one project but writes with a script into a clone next to it whose gates are closed."""
         here, there = self.light(), Repo(self); there.git("add", "-A"); there.git("commit", "-qm", "gates")
         clone = here.root.parent / (here.root.name + "-клон"); self.addCleanup(shutil.rmtree, clone, True)
-        repo_git = lambda *a: subprocess.run(["git", "-C", str(clone), *a], capture_output=True, text=True)
+        repo_git = lambda *a: subprocess.run(["git", "-C", str(clone), *a], capture_output=True, encoding="utf-8")
         subprocess.run(["git", "clone", "-q", str(there.root), str(clone)], check=True)
         for n, cmd in enumerate((f"cd ..; cd {clone.name}; python3 fix.py", f"python3 - <<'E'\nopen('{clone.as_posix()}/result.py','w')\nE", f"git -C {clone.as_posix()} status; python3 /tmp/x.py")):
             here.pre("Bash", command=cmd, code=0); (clone / "result.py").write_text(f"value = {n + 5}\n")
