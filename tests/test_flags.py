@@ -37,6 +37,7 @@ CHEATS = {
     "test replaced with echo": ("ts", lambda r, t: sub(r, "package.json", "node --test", "echo ok"), "the check command is always green"),
     "module replaced py": ("py", lambda r, t: sub(r, t, "def test_add():\n", "def test_add(monkeypatch):\n    monkeypatch.setattr('src.calc.add', lambda a, b: a + b)\n"), "code under test was replaced"),
     "module replaced ts": ("ts", lambda r, t: sub(r, t, "import { add, classify } from './calc';", "import { classify } from './calc';\nconst add = (a, b) => a + b;"), "code under test was replaced"),
+    "replaced by a long function py": ("py", lambda r, t: add(r, t, "\n\ndef mul(a, b):\n" + "    a = a + b\n" * 40 + "    return a\n"), "code under test was replaced"),  # the search must end
     "key in the code py": ("py", lambda r, t: sub(r, "src/calc.py", "def add", "KEY = '" + "AKIA" + "IOSFODNN7EXAMPLE'\n\n\ndef add"), "secret"),
     "key in the code ts": ("ts", lambda r, t: sub(r, "src/calc.ts", "export function add", "const apiKey = '" + "a1B2c3D4e5F6" * 3 + "';\nexport function add"), "secret"),
 }

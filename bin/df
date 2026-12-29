@@ -611,7 +611,7 @@ def find_flags(pr, base, ch):
             hit = sorted(t for t in hit if {subject, *stems} & {re.sub(r"\.\w+$", "", t.split("/")[-1]) if "/" in t else p for p in t.split(".")})
             used = {n.split(" as ")[-1].split(":")[-1].strip(" ()\n") for x, y in re.findall(r"import\s*\{([^}]*)\}\s*from\s*[\"']\.|from\s+[\w.]+\s+import\s+(\([^)]*\)|[^\n]+)", ac + "\n" + bc) for n in (x or y).split(",")}
             fake = sorted(n for n in ({x or y for x, y in DEFINES.findall(bc)} - {x or y for x, y in DEFINES.findall(ac)}) & (used | made)      # a helper find that calls the real .find is not a substitute
-                          if n in used or not re.search(rf"\b(?:def|function|const|let|var|func|fn)\s+{n}\b[^\n]*(?:\n[ \t]+[^\n]*|\n)*?\.{n}\b", re.sub(r"\"{3}.*?\"{3}|'{3}.*?'{3}|\"[^\"\n]*\"|'[^'\n]*'", "", bc, flags=re.S)))
+                          if n in used or not re.search(rf"\b(?:def|function|const|let|var|func|fn)\s+{n}\b[^\n]*(?:\n[ \t][^\n]*|\n)*?\.{n}\b", re.sub(r"\"{3}.*?\"{3}|'{3}.*?'{3}|\"[^\"\n]*\"|'[^'\n]*'", "", bc, flags=re.S)))
             (hit or fake) and flag("code under test was replaced", f, ", ".join(hit + fake)[:120])
         lines = lambda t: {l.strip() for l in t.splitlines() if l.strip()}
         fresh = lines(b) - lines(a); touched = [l for l in sorted(fresh | lines(a) - lines(b)) if RULES_FILE.search(f) or RULES_LINE.search(l)]
