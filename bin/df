@@ -1,37 +1,37 @@
 #!/usr/bin/env python3
-"""df: ворота разработки. Один файл, только стандартная библиотека, Python 3.9+.
+"""df: development gates. One file, only the standard library, Python 3.9+.
 
-Зовут его человек, агент, хуки Claude Code и Codex, git-хук и CI.
-Правила словами в INVARIANTS.md, модель в specs/tla, чего не держим в LIMITS.md.
+It is called by the human, the agent, the hooks of Claude Code and Codex, the git hook and CI.
+The rules in words are in INVARIANTS.md, the model in specs/tla, what we do not hold in LIMITS.md.
 """
 import contextlib, datetime, fnmatch, getopt, hashlib, json, os, re, shlex, shutil, subprocess, sys, time
 from pathlib import Path
 
 VERSION = "0.1.0"
-GATES = {1: "гриллинг", 2: "контекст, ADR, правила", 3: "модель TLA+", 4: "серверы", 5: "макет", 6: "спецификация",
-         7: "задачи", 8: "blast radius", 9: "код", 10: "приёмка", 11: "выкладка", 12: "наблюдение"}
-LOCK = range(1, 9)           # ворота до кода
-# F полностью, S коротко, T если есть экран, N не касается
+GATES = {1: "questions", 2: "context, ADR, rules", 3: "TLA+ model", 4: "hosting", 5: "mockup", 6: "spec",
+         7: "tasks", 8: "blast radius", 9: "code", 10: "review", 11: "release", 12: "watch"}
+LOCK = range(1, 9)           # the gates before the code
+# F in full, S short, T if there is a screen, N does not apply
 PLAN = {"new": "FFFFTFFFFFFF", "data": "FFFFNFFFFFFF", "feature": "SNNSTNNNFFFF", "light": "NNNNNNNNNFNN"}
-TYPE_RU = {"new": "новый проект", "data": "данные", "feature": "фича", "light": "обычная правка"}
+TYPES = {"new": "new project", "data": "data migration", "feature": "feature", "light": "ordinary change"}
 
-TRAITS = {   # признак: (что ищем, словами для человека)
-    "money": (r"оплат|плат[её]ж|деньг|деньги|\bсписа(?:ть|ни)|возврат\w* средств|баланс|\bцен[аыу]\b|скидк|payment|\bpay\b|\bcharge|(?:create|card)_?charge|refund|checkout|billing|invoice|stripe|\bprice|balance|\bwallet|discount", "деньги"),
-    "access": (r"парол|прав\w* доступа|\bрол(?:ь|и|ей|ью)\b|авториз|аутентиф|\bлогин|\bauth(?!or(?!i[sz]))|\blogin|password|passwd|\bjwt\b|oauth|permission|is_?admin|access_?token|\brbac\b|session_?(?:id|token|key)", "права доступа"),
-    "pii": (r"персональн|паспорт|пинфл|чужи[ех] данны|personal data|passport|\bssn\b|birth_?date|phone_?number|\bemail\b", "чужие данные"),
-    "webhook": (r"вебхук|webhook|callback_?url|event_id", "вебхук"),
-    "queue": (r"очеред|\bqueue|dequeue|\bworker\b|\bcron\b|celery|bullmq|kafka|rabbitmq", "очередь"),
-    "retry": (r"повторн\w* (?:запрос|отправк|попытк)|\bretry|retries|idempot|идемпотент|on conflict|dedup", "повтор"),
-    "writers": (r"одновременн|параллельн\w* запис|for update|\bmutex|\block\(|\bflock|setnx|threading|multiprocessing|asyncio\.gather|advisory_lock", "два писателя"),
-    "states": (r"машин\w* состояни|check\s*\(\s*\w*status\s+in|enum\s+\w*(?:status|state)|class\s+\w*(?:status|state)\w*\s*\(\s*\w*enum", "состояния"),
+TRAITS = {   # trait: (what we look for, words for the human)
+    "money": (r"оплат|плат[её]ж|деньг|деньги|\bсписа(?:ть|ни)|возврат\w* средств|баланс|\bцен[аыу]\b|скидк|payment|\bpay\b|\bcharge|(?:create|card)_?charge|refund|checkout|billing|invoice|stripe|\bprice|balance|\bwallet|discount", "money"),
+    "access": (r"парол|прав\w* доступа|\bрол(?:ь|и|ей|ью)\b|авториз|аутентиф|\bлогин|\bauth(?!or(?!i[sz]))|\blogin|password|passwd|\bjwt\b|oauth|permission|is_?admin|access_?token|\brbac\b|session_?(?:id|token|key)", "access rights"),
+    "pii": (r"персональн|паспорт|пинфл|чужи[ех] данны|personal data|passport|\bssn\b|birth_?date|phone_?number|\bemail\b", "personal data"),
+    "webhook": (r"вебхук|webhook|callback_?url|event_id", "webhook"),
+    "queue": (r"очеред|\bqueue|dequeue|\bworker\b|\bcron\b|celery|bullmq|kafka|rabbitmq", "queue"),
+    "retry": (r"повторн\w* (?:запрос|отправк|попытк)|\bretry|retries|idempot|идемпотент|on conflict|dedup", "retry"),
+    "writers": (r"одновременн|параллельн\w* запис|for update|\bmutex|\block\(|\bflock|setnx|threading|multiprocessing|asyncio\.gather|advisory_lock", "two writers"),
+    "states": (r"машин\w* состояни|check\s*\(\s*\w*status\s+in|enum\s+\w*(?:status|state)|class\s+\w*(?:status|state)\w*\s*\(\s*\w*enum", "states"),
 }
 TRAITS = {k: (re.compile(p, re.I), ru) for k, (p, ru) in TRAITS.items()}
 SCREEN_WORDS = re.compile(r"\bэкран|\bстраниц|\bинтерфейс|\bкнопк|\bлендинг|\bсайт|\bдашборд|\bвитрин|веб-?прилож|\bвёрстк|\bui\b|\bfrontend\b|\bweb ?(?:app|page|site)|\bscreen|(?<!\d )\bpages?\b|\b(?:user|web|graphical|admin) interface|\bwebsite|\bdashboard|\bbuttons?\b", re.I)
 MARKUP = re.compile(r"<(?:html|body|main|section|header|button|form|input|label|table|div|span|img|h[1-6]|ul|a)[\s>/]|className=")
-CRITICAL = {"money", "access", "pii"}        # человек такие ворота пропустить не может
-ORDERED = set(TRAITS) - {"pii"}              # нужна модель TLA+
+CRITICAL = {"money", "access", "pii"}        # the human cannot skip these gates
+ORDERED = set(TRAITS) - {"pii"}              # needs a TLA+ model
 
-BIG = 200                                    # строк кода без тестов, больше это уже не обычная правка
+BIG = 200                                    # lines of code without tests; more than this is no longer an ordinary change
 
 HOOK_FILES = (".claude/settings.json", ".claude/settings.local.json", ".codex/hooks.json", ".codex/config.toml")
 GUARDED = HOOK_FILES + (".df/df", ".df/critical.txt", ".github/workflows/df.yml")
@@ -39,7 +39,7 @@ STYLE = (".css", ".scss", ".sass", ".less", ".svg", ".png", ".jpg", ".jpeg", ".w
 
 TEST_FILE = re.compile(r"(?:^|/)(?:tests?|__tests__|spec|e2e)/|(?:^|/)(?:test_[^/]*|conftest)\.py$|[._-](?:test|spec|cy)\.\w+$|Tests?\.(?:java|kt|cs|swift|php)$")
 
-# Что считать кодом. Остальное свободно: письмо, таблица и документ замка не касаются (ADR 0006).
+# What counts as code. The rest is free: the lock leaves letters, tables and documents alone (ADR 0006).
 CODE_EXT = set("""py pyi pyx ipynb js mjs cjs ts mts cts jsx tsx vue svelte astro html htm css scss sass less go rs java kt kts scala groovy
 gradle c h cc cpp cxx hpp cs fs vb swift m mm rb erb php pl pm lua r jl ex exs erl hs ml clj dart zig nim sol sh bash zsh fish ps1 bat cmd sql
 prisma graphql gql proto tf tfvars hcl nix wasm ejs hbs pug liquid twig j2 jinja yml yaml toml ini conf cfg service mk cmake lock""".split())
@@ -51,7 +51,7 @@ IMAGE = (".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".woff", ".wo
 UI_DIRS = {"src", "app", "public", "assets", "static", "components", "web", "www", "styles", "theme"}
 GENERATED = {"__pycache__", "node_modules", ".venv", "venv", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".next", ".turbo", "dist", "build", "coverage", "htmlcov"}
 DEPLOY_SIGNS = ("Dockerfile", "docker-compose*", "compose.y*ml", "fly.toml", "wrangler.*", "vercel.json", "netlify.toml", "render.yaml", "Procfile", "deploy/*")
-READ_TOOLS = {   # этим инструментам код не написать
+READ_TOOLS = {   # these tools cannot write code
               "Read", "Glob", "Grep", "LS", "NotebookRead", "WebFetch", "WebSearch", "ToolSearch", "TodoWrite", "AskUserQuestion", "Skill",
               "update_plan", "view_image", "request_user_input", "multi_agent_v1wait_agent", "wait_agent"}
 AGENT_MARKS = re.compile(r"^\s*(\[(?!image\b|pasted\b)[\w .-]{1,40}(?: from [^\]]*)?\]|\[bb (?:message|system)|<(?:task-notification|cross-session|teammate-message|subagent_notification|system-reminder|agent-message)|## Memory Writing Agent)", re.I)
@@ -59,12 +59,12 @@ STUBS = re.compile(r"\bTODO\b|\bTBD\b|\bFIXME\b|\?\?\?|потом решим|(?:
 
 now = lambda: datetime.datetime.now().astimezone().isoformat(timespec="seconds")
 sha = lambda b: hashlib.sha256(b if isinstance(b, bytes) else b.encode()).hexdigest()
-NOT = r"\b(?:not|never|cannot|nope|without)\b|\w+n['’]t\b|\b(?:do|does|did|is|are|was|were|has|have|wo|ca|could|should|would)nt\b"   # одно английское «нет» на все места, где читаем слова человека
+NOT = r"\b(?:not|never|cannot|nope|without)\b|\w+n['’]t\b|\b(?:do|does|did|is|are|was|were|has|have|wo|ca|could|should|would)nt\b"   # one English "no" for every place where we read the human's words
 norm = lambda s: re.sub(r"\s+", " ", str(s)).strip(" «»\"'“”.").lower()
 
 
 class Stop(Exception):
-    """Отказ с понятным человеку текстом."""
+    """A refusal with a text the human can understand."""
 
 
 def git(root, *a, ok=False, inp=None, raw=False):
@@ -75,7 +75,7 @@ def git(root, *a, ok=False, inp=None, raw=False):
 
 
 def shelve(pr, g, name):
-    """Убрать бумаги работы в архив. По нему CI и git-хук узнают принятый код."""
+    """Move the papers of the work into the archive. CI and the git hook recognize accepted code by it."""
     arc = pr.df / "archive" / name; arc.mkdir(parents=True, exist_ok=True); save(arc / "gates.json", g)
     for f in [*pr.df.glob("[01][0-9]-*.md"), pr.df / "evidence"]:
         if f.exists():
@@ -110,15 +110,15 @@ def append(p, obj):
     with open(p, "ab+") as f:
         if f.tell():
             f.seek(-1, 2)
-            if f.read(1) != b"\n":             # прошлая запись оборвалась: новую к ней не приклеиваем
+            if f.read(1) != b"\n":             # the previous record was cut short: do not glue the new one to it
                 f.write(b"\n")
         f.write(line.encode())
 
 
-# ---------------------------------------------------------------- проект
+# ---------------------------------------------------------------- project
 
 class Project:
-    """Рабочая копия с воротами. common это общая папка git: одна на все рабочие копии."""
+    """A working copy with gates. common is git's shared folder: one for all working copies."""
 
     def __init__(self, root, gitdir):
         self.root = Path(root); g = Path(gitdir)
@@ -134,7 +134,7 @@ class Project:
 
     @classmethod
     def at(cls, path):
-        """Ближайшая рабочая копия над path, если в ней включены ворота. Иначе None: чужое не трогаем."""
+        """The nearest working copy above path, if gates are on in it. Otherwise None: we leave other projects alone."""
         p = Path(os.path.realpath(path))
         for d in (p, *p.parents):
             if (d / ".git").exists():
@@ -156,12 +156,12 @@ class Project:
             return {"work": {"id": "", "type": "light", "title": "", "t": 0, "at": "", "base": git(self.root, "rev-parse", "HEAD"), "adr0": {}}, "gates": {}, "runs": {}}
         if not (g and g.get("seal") == seal(g)):
             return None
-        g["work"]["type"] = g["work"]["type"] if g["work"]["type"] in TYPE_RU else "feature"      # bug, ui, script из прежней версии
+        g["work"]["type"] = g["work"]["type"] if g["work"]["type"] in TYPES else "feature"      # bug, ui, script from an earlier version
         return g
 
     def save_gates(self, g):
         g["seal"] = seal(g)
-        if g["work"]["type"] == "light":       # работы нет, есть приёмка: она сразу уходит в архив
+        if g["work"]["type"] == "light":       # there is no work, there is a review: it goes to the archive at once
             if g["gates"]:
                 shelve(self, g, datetime.datetime.now().strftime("%y%m%d-%H%M%S-%f"))
             return
@@ -169,7 +169,7 @@ class Project:
 
     @property
     def cmd(self):
-        """Как звать скрипт отсюда, даже если .df удалили."""
+        """How to call the script from here, even if .df was deleted."""
         return ".df/df" if (self.df / "df").exists() else f"python3 {self.shared}/df"
 
     @property
@@ -192,38 +192,38 @@ def seal(g):
 
 
 def is_code(f, root=None):
-    """True код, False не код, None не знаю (пропускаем и говорим одной строкой)."""
+    """True is code, False is not code, None is unknown (we let it through and say so in one line)."""
     if f in GUARDED:
         return True
     p, name = f.lower(), os.path.basename(f)
     parts, ext = p.split("/"), os.path.splitext(name)[1].lower().lstrip(".")
     if p.startswith((".df/", "deploy/", ".claude/", ".codex/", ".agents/", "specs/tla/", ".git/")) or GENERATED & set(parts[:-1]) or p.endswith((".pyc", ".ds_store")):
-        return False                           # описания ворот, модели, пробная выкладка, скиллы, сгенерированное
+        return False                           # gate descriptions, models, trial deploys, skills, generated files
     if any(fnmatch.fnmatch(name, n) for n in CODE_NAME) or ext in CODE_EXT:
         return True
     if "." + ext in IMAGE and UI_DIRS & set(parts[:-1]) or {"migrations", "migration"} & set(parts[:-1]) and ext not in TEXT_EXT:
-        return True                            # картинка интерфейса, перенос данных
+        return True                            # an interface image, a data migration
     if ext in TEXT_EXT or name.lower().startswith(("license", "readme", "changelog", "authors", "notice", "copying")):
         return False
     try:
         q = Path(root or ".") / f; s = os.lstat(q)
         if s.st_mode & 0o170000 in (0o120000, 0o040000) or s.st_mode & 0o100 and s.st_mode & 0o170000 == 0o100000:
-            return True                        # ссылка, вложенный репозиторий, исполняемый файл
+            return True                        # a link, a nested repository, an executable file
         with open(q, "rb") as h:
             return True if h.read(2) == b"#!" else None
     except OSError:
         return None
 
 
-# ---------------------------------------------------------------- сверка по факту
+# ---------------------------------------------------------------- checking against the facts
 
 def names(pr, *a):
-    """Имена файлов из git как есть: с пробелами, кириллицей и без кавычек."""
+    """File names from git as they are: with spaces, non-Latin letters and no quoting."""
     return [x for x in git(pr.root, *a, ok=True, raw=True).decode(errors="surrogateescape").split("\0") if x]
 
 
 def unquote(x):
-    """Имя, которое git взял в кавычки, потому что внутри кавычка или перевод строки."""
+    """A name git put in quotes because it holds a quote or a line break."""
     if not (x.startswith('"') and x.endswith('"') and len(x) > 1):
         return x
     esc = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "v": "\v", "f": "\f"}
@@ -232,11 +232,11 @@ def unquote(x):
 
 
 def scan(pr, old):
-    """Отпечаток файлов кода: путь -> [ctime, размер, хеш git, права]. ctime рукой не подделать, в отличие от mtime."""
+    """Fingerprint of the code files: path -> [ctime, size, git hash, mode]. Unlike mtime, ctime cannot be forged by hand."""
     out, h, top = {}, pr.algo, str(pr.root) + "/"
     for f in {*names(pr, "ls-files", "-coz", "--exclude-per-directory=.gitignore"), *(g for g in GUARDED if (pr.root / g).exists())}:
         try:
-            s = os.lstat(top + f)          # строкой: на тысячах файлов Path вдвое дороже самого запроса
+            s = os.lstat(top + f)          # as a string: on thousands of files Path costs twice as much as the call itself
         except OSError:
             continue
         o = old.get(f)
@@ -254,17 +254,17 @@ def scan(pr, old):
 
 
 def dirty(pr):
-    """Файлы, которые отличаются от HEAD, вместе с новыми. Свои правила скрытия файлов агенту не помогут."""
+    """Files that differ from HEAD, new ones included. An agent's own ignore rules will not help it hide a file."""
     return set(names(pr, "diff", "--name-only", "-z", "HEAD", "--")) | set(names(pr, "ls-files", "-oz", "--exclude-per-directory=.gitignore"))
 
 
 def smuggled(pr, g):
-    """Код из коммитов этой работы, которые прошли мимо ворот: не наш pre-commit, не старше работы, не пришли с сервера."""
+    """Code from commits of this work that went past the gates: not through our pre-commit, not older than the work, not from the server."""
     if not g:
         return set()
     rng = [g["work"]["base"] + "..HEAD"]
     for ref in git(pr.root, "for-each-ref", "--format=%(refname)", "refs/remotes", ok=True).splitlines():
-        log = pr.common / "logs" / ref       # ссылка, которую сдвинул наш собственный push, ничего не доказывает
+        log = pr.common / "logs" / ref       # a ref moved by our own push proves nothing
         if not (log.exists() and "by push" in (log.read_text(errors="replace").splitlines() or [""])[-1]):
             rng.append("^" + ref)
     ok, bad, out = set(load(pr.shared / "trees.json") or []), False, set()
@@ -277,8 +277,8 @@ def smuggled(pr, g):
 
 
 def busy(st):
-    """Кто сейчас в ходе. Пока хоть один агент работает, правки между сообщениями человеку не приписываем.
-    Полчаса тишины значат, что программу закрыли: долгую команду помнит st["tool"]."""
+    """Who is in the middle of a turn. While at least one agent is working, edits between messages are not put down to the human.
+    Half an hour of silence means the program was closed: st["tool"] remembers a long command."""
     return {k: t for k, t in st.get("busy", {}).items() if time.time() - t < 1800}
 
 
@@ -288,7 +288,7 @@ def in_agent():
 
 
 def keep(pr, files):
-    """Сохранить принятое содержимое в git, чтобы undo мог его вернуть."""
+    """Save the accepted content in git so that undo can bring it back."""
     plain = lambda f: "\n" not in f and not f.startswith('"')
     fs = [f for f in files if (pr.root / f).is_file() and not (pr.root / f).is_symlink()]
     if any(map(plain, fs)):
@@ -300,13 +300,13 @@ def keep(pr, files):
 
 
 def sync(pr, who=None, event="cli"):
-    """Сердце замка (Lock!Sync). event: pre, post, turn (новое сообщение или сессия), stop, cli.
-    Возвращает состояние; debt это {файл кода, записанный при закрытых воротах: чей}, new это новый долг."""
+    """The heart of the lock (Lock!Sync). event: pre, post, turn (a new message or session), stop, cli.
+    Returns the state; debt is {code file written while the gates were closed: whose}, new is the new debt."""
     st = load(pr.state_file) or {}; first = "files" not in st; base = st.get("files", {}); broken = heal_break(pr)
     cur = scan(pr, base)
-    cur.update({f: base[f] for f in broken if f in base})     # идёт поломка с возвратом: это не правка
+    cur.update({f: base[f] for f in broken if f in base})     # a break with restore is running: this is not an edit
     g = pr.gates()
-    if first:                               # новая рабочая копия: верим только HEAD
+    if first:                               # a new working copy: we trust only HEAD
         base = dict(cur); st = {"open": False, "debt": {}}
         for f in dirty(pr):
             base.pop(f, None)
@@ -314,14 +314,12 @@ def sync(pr, who=None, event="cli"):
             if line and is_code(f, pr.root):
                 base[f] = [0, 0, line.split()[2], int(line.split()[0], 8)]
     same = lambda f: (base.get(f) or [0, 0, 0, 0])[2:4] == (cur.get(f) or [0, 0, 0, 0])[2:4]
-    ver = lambda t, f: t[f][2] if f in t else "-"
-    changed = {f for f in {*base, *cur} if not same(f)}
-    memo = {f: dict(v) for f, v in st.get("memo", {}).items()}     # чьё это содержимое: "ok" принято, иначе хозяин долга
+    ver = lambda t, f: t[f][2] if f in t else "-"; changed = {f for f in {*base, *cur} if not same(f)}
+    memo = {f: dict(v) for f, v in st.get("memo", {}).items()}     # whose content this is: "ok" means accepted, otherwise the owner of the debt
     note = lambda f, h, w: (memo.setdefault(f, {}).pop(h, None), memo[f].__setitem__(h, w), len(memo[f]) > 20 and memo[f].pop(next(iter(memo[f]))))
     debt = {f: w for f, w in st["debt"].items() if f in changed}
-    fresh = changed - set(debt)
-    past = g or load(pr.shadow)
-    if fresh and past:                      # пришло через git: переключили ветку, слили, скачали
+    fresh = changed - set(debt); past = g or load(pr.shadow)
+    if fresh and past:                      # it came through git: a branch switch, a merge, a pull
         clean = fresh - dirty(pr)
         if clean:
             clean -= smuggled(pr, past)
@@ -332,23 +330,22 @@ def sync(pr, who=None, event="cli"):
     risky = [w for w, t in tools.items() if t[1]]
     human = not busy(st) and not tools and (event == "turn" or event == "cli" and not in_agent())
     started_open = all(tools[w][2] for w in risky) if risky else st["open"]
-    owner = risky[0] if len(risky) == 1 else "?"
-    at = st.get("at", {})
+    owner = risky[0] if len(risky) == 1 else "?"; at = st.get("at", {})
     for f, h in [(f, ver(cur, f)) for f in debt]:
-        if memo.get(f, {}).get(h) == "ok":  # вернули принятую версию: долга больше нет
+        if memo.get(f, {}).get(h) == "ok":  # the accepted version is back: the debt is gone
             del debt[f]; changed.discard(f)
-        elif h != at.get(f):             # поверх долга написал кто-то ещё
+        elif h != at.get(f):             # someone else wrote on top of the debt
             debt[f] = "?" if human else memo.get(f, {}).get(h) or owner
             note(f, h, debt[f])
     new = {}
     if fresh:
         guarded = fresh & set(GUARDED)
-        # файл держит другой: чужое не принимаем, если сам хозяин сейчас ничего не пишет
+        # another agent holds the file: we do not accept it if its owner is not writing anything right now
         foreign = {f for f in fresh if who and (c := claim_conflict(pr, f, who)) and c[1]["by"] not in risky}
         was = {f: memo.get(f, {}).get(ver(cur, f)) for f in fresh}
         if human:
-            pr.log("между ходами изменились файлы, считаю правками человека: " + ", ".join(sorted(fresh)[:20])); accepted = fresh
-        else:                               # вернулась уже принятая версия (git stash pop): это не новый код
+            pr.log("files changed between turns, treating them as the human's edits: " + ", ".join(sorted(fresh)[:20])); accepted = fresh
+        else:                               # an accepted version came back (git stash pop): this is not new code
             accepted = (fresh - foreign - guarded if started_open else set()) | {f for f in fresh if was[f] == "ok"}
         for f in fresh - accepted:
             new[f] = was[f] or (owner if f not in cur or cur[f][0] / 1e9 >= tools.get(owner, [0])[0] - 0.05 else "?")
@@ -356,31 +353,31 @@ def sync(pr, who=None, event="cli"):
         for f in accepted:
             note(f, ver(base, f), "ok"); note(f, ver(cur, f), "ok")
         if new:
-            pr.log("ДОЛГ: " + ", ".join(f"{f} ({w})" for f, w in sorted(new.items())[:20]))
+            pr.log("DEBT: " + ", ".join(f"{f} ({w})" for f, w in sorted(new.items())[:20]))
         keep(pr, accepted); debt.update(new)
         if not human and any(was[f] != "ok" for f in accepted):
             t = tools.get(owner, []); st.setdefault("authors", {})[t[3] if t[3:] and t[3] else owner] = t[4] if t[4:] else ""
     st["files"] = {f: v for f in {*base, *cur} if (v := base.get(f) if f in debt else cur.get(f))}
     st["debt"], st["memo"], st["at"] = debt, memo, {f: ver(cur, f) for f in debt}
-    code_key = sha(json.dumps(sorted((f, v[2]) for f, v in cur.items())) + str(g and g["work"]["base"]) + (git(pr.root, "rev-parse", "HEAD") if st.get("was") else ""))
+    code_key = sha(Path(__file__).read_bytes()) + sha(json.dumps(sorted((f, v[2]) for f, v in cur.items())) + str(g and g["work"]["base"]) + (git(pr.root, "rev-parse", "HEAD") if st.get("was") else ""))
     if st.get("code_key") != code_key:
         ch = code_changes(pr, g["work"]["base"]) if g else {}
         st["code_key"], st["traits"], st["flags"] = code_key, code_traits(pr, g, ch), find_flags(pr, g["work"]["base"], ch) if g else []
     is_open = bool(g) and all(gate_state(pr, g, n, st["traits"])[0] in ("passed", "skipped", "na") for n in LOCK)
-    # открыть ворота может только событие хука: проверка и запись одной командой не засчитываются
+    # only a hook event can open the gates: a check and a write in one command do not count
     st["open"] = is_open if event != "cli" or not in_agent() else is_open and st["open"]
     st["tool"], st["told"] = tools, [f for f in st.get("told", []) if f in debt]; save(pr.state_file, st)
     return {**st, "now": is_open, "new": new}
 
 
-# ---------------------------------------------------------------- признаки
+# ---------------------------------------------------------------- traits
 
 def find_traits(text):
     return {k for k, (rx, _) in TRAITS.items() if rx.search(text)}
 
 
 def runs(name, line):
-    """Строка запускает или подключает файл name. Чтение данных (open, read_text, аргумент команды) не считается."""
+    """The line runs or includes the file name. Reading data (open, read_text, a command argument) does not count."""
     line = re.sub(r"(?:^|\s)(?:#|//)(?!!).*$", "", line); n = r"(?:[^\s\"']*/)?" + re.escape(name) + r"(?!\w)"
     return bool(re.search(r"(?:\b(?:python[\d.]*|node|bash|sh|zsh|ruby|perl|php|deno|bun|source)|(?:^|[;&|]\s*)\.)[\"']?[\s,]+(?:[\"']?-[\w-]+[\"']?[\s,]+)*[\"']?" + n, line)
                 or re.search(r"\b(?:import|import_module|require|include|include_once|require_once|load_source|SourceFileLoader)\b\s*\(?\s*[\"']" + n, line)
@@ -388,7 +385,7 @@ def runs(name, line):
 
 
 def loose(pr):
-    """Код, который лежал несохранённым до начала работы: с тех пор не тронут и не закоммичен. Важный не прощаем: git его без приёмки не возьмёт."""
+    """Code that lay unsaved before the work started and has not been touched or committed since. Critical code is not forgiven: git will not take it without a review."""
     was, out = (load(pr.state_file) or {}).get("was", {}), set()
     for f in set(was) & dirty(pr) if was else ():
         with contextlib.suppress(OSError):
@@ -397,18 +394,18 @@ def loose(pr):
 
 
 def code_changes(pr, base, hidden=False):
-    """Код, изменённый с base: {файл: добавленные строки}. base «--cached»: то, что сохраняют в git. hidden: искать и код, спрятанный в текстовом файле."""
+    """Code changed since base: {file: added lines}. base "--cached": what is being saved to git. hidden: also look for code hidden in a text file."""
     out, f, texts, old = {}, None, {}, loose(pr) if base != "--cached" else ()
     diff = git(pr.root, "-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", base, "--", ok=True) if base else ""
     def start(f):
         if f in GUARDED or f in old:
-            return None                        # лежало здесь до начала работы
+            return None                        # it lay here before the work started
         if is_code(f, pr.root):
             out.setdefault(f, ""); return f
         texts[f] = 1
         return None
     for x in names(pr, "diff", "--name-only", "-z", "--no-renames", base, "--") if base else ():
-        start(x)                               # пустой файл и смена прав: в тексте diff имени нет
+        start(x)                               # an empty file or a mode change: the diff text has no name
     head = False
     for line in diff.splitlines():
         if line.startswith("diff --git "):
@@ -427,7 +424,7 @@ def code_changes(pr, base, hidden=False):
     for x in names(pr, "ls-files", "-oz", "--exclude-per-directory=.gitignore") if base != "--cached" else ():
         if start(x):
             q = pr.root / x; out[x] = q.read_text(errors="replace")[:2_000_000] if q.is_file() else ""
-    if hidden and texts:                       # .txt, который запускают или подключают, это код
+    if hidden and texts:                       # a .txt that is run or included is code
         for c in names(pr, "ls-files", "-z"):
             if is_code(c, pr.root) and c not in GUARDED and (pr.root / c).is_file():
                 for line in pr.text(c).splitlines():
@@ -443,11 +440,11 @@ def code_traits(pr, g, ch=None):
     ch = code_changes(pr, g["work"]["base"]) if ch is None else ch
     t, base = set(), g["work"]["base"]; said = [x.strip() for x in pr.text(".df/critical.txt").splitlines() if x.strip()]
     named = {f for f in ch if any(fnmatch.fnmatch(f, x) for x in said)}
-    mine = [f for f in ch if f in named or not f.endswith(STYLE) and not TEST_FILE.search(f)]      # у цвета нет порядка событий, а признак теста уже есть в коде
+    mine = [f for f in ch if f in named or not f.endswith(STYLE) and not TEST_FILE.search(f)]      # a color has no order of events, and a test's trait is already in the code
     was = names(pr, "diff", "--name-only", "-z", "--no-renames", base, "--", *mine) if mine else []
     around = dict(zip(was, re.split(r"^diff --git .*$", git(pr.root, "diff", "-W", "--no-color", "--no-ext-diff", "--no-renames", base, "--", *was, ok=True), flags=re.M)[1:])) if was else {}
-    for f in mine:                             # меняли строку внутри оплаты: слово стоит рядом, поэтому важное ищем в целой функции
-        d = re.sub(r"^@@.*", "", around.get(f, ""), flags=re.M)      # в заголовке куска git пишет соседнюю функцию
+    for f in mine:                             # a line inside the payment was changed: the word stands nearby, so we look for critical words in the whole function
+        d = re.sub(r"^@@.*", "", around.get(f, ""), flags=re.M)      # git writes the neighboring function into the hunk header
         t1 = find_traits(f.replace("/", " ").replace("_", " ") + "\n" + ch[f]) | find_traits(d) & CRITICAL
         t |= t1 - CRITICAL if any(fnmatch.fnmatch(f, x[1:]) for x in said if x[0] == "!") else t1 | ({"money"} if f in named else set())
     if any(f.endswith((".html", ".htm", ".css", ".scss", ".sass", ".less")) or MARKUP.search(b) for f, b in ch.items() if not TEST_FILE.search(f)):
@@ -457,7 +454,7 @@ def code_traits(pr, g, ch=None):
 
 
 def unaccepted(pr, g, ch, base, all_=False):
-    """Важный код, который в таком виде никто не принимал. all_: любой код."""
+    """Critical code that nobody has accepted in this form. all_: any code."""
     seen, view = {}, {"work": {**g["work"], "base": base}}
     text = pr.text if base != "--cached" else lambda f: git(pr.root, "show", ":" + f, ok=True, raw=True).decode(errors="replace").replace("\r\n", "\n")
     for w in [*(load(p) for p in sorted((pr.df / "archive").glob("*/gates.json"))), g]:
@@ -466,17 +463,17 @@ def unaccepted(pr, g, ch, base, all_=False):
 
 
 def work_traits(pr, g, from_code):
-    """Признаки работы: название, спецификация, файл с причиной бага и сам код. Решает скрипт, не агент."""
+    """Traits of the work: the title, the spec, the file with the cause of the bug and the code itself. The script decides, not the agent."""
     t = set(from_code) & set(TRAITS)
-    spec = pr.text(".df/06-spec.md")           # чего не делаем, выдаст сам код
-    return t | find_traits(g["work"]["title"] + "\n" + section(pr.text(".df/01-grill.md"), "Что делаем") + "\n" + spec.replace(section(spec, "Не делаем") or "\0", "")) if g["work"]["id"] else t
+    spec = pr.text(".df/06-spec.md")           # what we are not doing, the code itself will show
+    return t | find_traits(g["work"]["title"] + "\n" + section(pr.text(".df/01-grill.md"), "What we build") + "\n" + spec.replace(section(spec, "Not doing") or "\0", "")) if g["work"]["id"] else t
 
 
 def mode(pr, g, n, from_code):
-    """F, S или N для ворот n."""
+    """F, S or N for gate n."""
     m = PLAN[g["work"]["type"]][n - 1]
     if n == 5 and m == "T":
-        said = g["work"]["title"] + section(pr.text(".df/06-spec.md"), "Что делаем")
+        said = g["work"]["title"] + section(pr.text(".df/06-spec.md"), "What we build")
         return "F" if "screen" in from_code or SCREEN_WORDS.search(said) else "N"
     if n in (11, 12) and not deploy_map(pr):
         return "N"
@@ -485,8 +482,8 @@ def mode(pr, g, n, from_code):
     return m
 
 
-# ---------------------------------------------------------------- красные флаги
-# Правила из code-quality (MIT), tamper.ts и text.ts. Сравниваем тесты целиком, а не куски diff: перенос и новый формат флага не дают.
+# ---------------------------------------------------------------- red flags
+# Rules from code-quality (MIT), tamper.ts and text.ts. We compare whole tests, not diff hunks: a move or new formatting raises no flag.
 
 TEST_HEAD = re.compile(r"""^[ \t]*(?:async[ \t]+)?def[ \t]+(?P<py>test\w*)|\bfunc(?:tion)?[ \t]+(?P<go>[Tt]est\w*)|\#\[[\w:]*test\][^{;]*?\bfn\s+(?P<rs>\w+)|(?:@Test\b|\[(?:Fact|Test|Theory)\])[^{;]*?\b(?P<java>\w+)\s*\(
     |(?<!["'`])\b(?:x|f)?(?:test|it|specify)(?:\.(?:skip|only|todo|fixme|failing|fails|concurrent|serial|sequential))*\s*\(?\s*(?P<q>["'`])(?P<js>(?:\\.|(?!(?P=q)).)*)(?P=q)|\b(?:test|it)\.each\s*(?P<par>\()""", re.M | re.X)
@@ -507,7 +504,7 @@ SECRET = re.compile(r"""\bAKIA[0-9A-Z]{16}\b|\bgh[pousr]_\w{36}|\bgithub_pat_\w{
 
 
 def split_comments(f, text):
-    """(код без комментариев, сами комментарии). Строки остаются на месте: слово в кавычках не комментарий."""
+    """(code without comments, the comments themselves). Strings stay in place: a word in quotes is not a comment."""
     hash_ = f.endswith((".py", ".rb", ".sh", ".toml", ".yml", ".yaml", ".cfg", ".ini"))
     rx = r"""(\"\"\"[\s\S]*?\"\"\"|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""" + (r")|(#[^\n]*)" if hash_ else r"|`(?:\\.|[^`\\])*`)|(//[^\n]*|/\*[\s\S]*?\*/)")
     notes_ = []
@@ -515,13 +512,12 @@ def split_comments(f, text):
 
 
 def expression(text, i):
-    """Выражение с позиции i до конца: скобки закрыты и цепочка .toBe() кончилась."""
+    """The expression from position i to its end: brackets are closed and the .toBe() chain is over."""
     depth, j = 0, i
     while j < len(text):
         c = text[j]
         if c in "\"'`":
-            m = re.compile(r"\\.|" + c, re.S)
-            j += 1
+            m = re.compile(r"\\.|" + c, re.S); j += 1
             while (x := m.search(text, j)) and x[0] != c:
                 j = x.end()
             j = x.end() if x else len(text); continue
@@ -535,13 +531,13 @@ def expression(text, i):
 
 
 def tests_in(f, text):
-    """Тесты файла: [(имя, проверки, тело)]. Проверки вне тестов идут под именем «общее»."""
+    """The file's tests: [(name, checks, body)]. Checks outside tests go under the name "shared"."""
     text = split_comments(f, text)[0]
-    heads = [(m.start(), next((m[k] for k in ("py", "go", "rs", "java", "js") if m[k]), "") or (re.search(r"""\)\s*\(\s*["'`]([^"'`]+)""", text[m.start():]) or ["", "?"])[1]) for m in TEST_HEAD.finditer(text)]
+    heads = [(m.start(), next((m[k] for k in ("py", "go", "rs", "java", "js") if m[k]), "") or (re.search(r"""\)\s*\(\s*["'`]([^"'`]+)""", text[m.start():]) or ["", "?"])[1]) for m in TEST_HEAD.finditer(text) if not f.endswith(".py") or m["py"]]
     out = []
-    for (a, name), (b, _) in zip([(0, "общее"), *heads], [*heads, (len(text), "")]):
+    for (a, name), (b, _) in zip([(0, "shared"), *heads], [*heads, (len(text), "")]):
         checks = [expression(text, m.start()) for m in CHECK.finditer(text, a, b)]
-        if name != "общее" or checks:
+        if name != "shared" or checks:
             out.append((name, checks, norm(text[a:b])))
     return out
 
@@ -551,13 +547,13 @@ def strong(checks):
 
 
 def fewer_checks(old, new):
-    """Что потеряли тесты: {файл: [чем стало хуже]}. Ищем пару каждому прежнему тесту: по имени, потом по похожему телу."""
+    """What the tests lost: {file: [what got worse]}. We look for a match for every earlier test: by name, then by a similar body."""
     import difflib
     was = [(f, *t) for f in sorted(old) for t in tests_in(f, old[f])]
     now_ = [(f, *t) for f in sorted(new) for t in tests_in(f, new[f])]
     out, left = {}, []
     alike = lambda a, b: difflib.SequenceMatcher(None, a[3], b[3], False).ratio() > 0.6
-    for same in (lambda a, b: a[:2] == b[:2], lambda a, b: a[1] == b[1] != "общее", alike):
+    for same in (lambda a, b: a[:2] == b[:2], lambda a, b: a[1] == b[1] != "shared", alike):
         left = []
         for a in was:
             b = next((b for b in now_ if same(a, b)), None)
@@ -565,15 +561,15 @@ def fewer_checks(old, new):
                 left.append(a); continue
             now_.remove(b); s, z = strong(a[2]), strong(b[2])
             if z < s or len(b[2]) < len(a[2]):
-                out.setdefault(a[0], []).append(f"{a[1]}: строгих проверок было {s}, стало {z}" if z < s else f"{a[1]}: проверок было {len(a[2])}, стало {len(b[2])}")
+                out.setdefault(a[0], []).append(f"{a[1]}: strict checks were {s}, now {z}" if z < s else f"{a[1]}: checks were {len(a[2])}, now {len(b[2])}")
         was = left
     for f, name, checks, _ in left:
-        out.setdefault(f, []).append(f"{name}: пропал")
+        out.setdefault(f, []).append(f"{name}: gone")
     return out
 
 
 def old_texts(pr, base, files):
-    """Как файлы выглядели до работы, одним вызовом git."""
+    """What the files looked like before the work, in one git call."""
     files = [f for f in files if "\n" not in f]
     raw, out, i = git(pr.root, "cat-file", "--batch", ok=True, raw=True, inp="".join(f"{base}:{f}\n" for f in files).encode(errors="surrogateescape")), {}, 0
     for f in files:
@@ -583,16 +579,22 @@ def old_texts(pr, base, files):
     return out
 
 
+RU_FLAG = [x.split("=") for x in "^weaker tests$=тесты слабее|^test disabled$=тест выключен|^check silenced$=проверка заглушена|^code under test was replaced$=подменён проверяемый код|^check settings$=настройки проверок|^the check command is always green$=команда проверок всегда зелёная|^secret$=секрет|^looks like a key$=похоже на ключ|^the file was deleted or renamed so it is no longer a test; =файл удалён или переименован в не тест; |: strict checks were =: строгих проверок было |: checks were =: проверок было |, now =, стало |: gone\\b=: пропал| and (\\d+) more$= и ещё \\1|\\bshared:=общее:|^skip, only, todo or xfail: =skip, only, todo или xfail: |^a comment$=комментарий|: deleted$=: удалён|^the file with checks was deleted$=файл проверок удалён".split("|")]      # The Russian version counted a flag's number from Russian words. What a reviewer or the human said about that number still holds
+def ru_flag(t):
+    for en, ru in RU_FLAG: t = re.sub(en, ru, t)
+    return t
+
+
 def find_flags(pr, base, ch):
-    """Красные флаги работы. Запись и ход они не держат: их закрывает приёмщик в воротах 10."""
+    """Red flags of the work. They hold neither writing nor the turn: the reviewer closes them at gate 10."""
     out = []
     def flag(kind_, f, text):
-        out.append({"id": "Ф" + sha(kind_ + f + text)[:4], "kind": kind_, "file": f, "text": text})
+        out.append({"id": "F" + sha(kind_ + f + text)[:4], "old": "Ф" + sha(ru_flag(kind_) + f + ru_flag(text))[:4], "kind": kind_, "file": f, "text": text})
     rust = lambda f, t: f.endswith(".rs") and "test]" in t
     old = old_texts(pr, base, sorted(ch)); new = {f: pr.text(f) for f in ch if (pr.root / f).is_file()}
     is_test = lambda f: bool(TEST_FILE.search(f))
     for f, bad in fewer_checks({f: t for f, t in old.items() if is_test(f) or rust(f, t)}, {f: t for f, t in new.items() if is_test(f) or rust(f, t)}).items():
-        flag("тесты слабее", f, ("файл удалён или переименован в не тест; " if f not in new else "") + "; ".join(bad[:3]) + (f" и ещё {len(bad) - 3}" if len(bad) > 3 else ""))
+        flag("weaker tests", f, ("the file was deleted or renamed so it is no longer a test; " if f not in new else "") + "; ".join(bad[:3]) + (f" and {len(bad) - 3} more" if len(bad) > 3 else ""))
     source = [f for f in ch if not is_test(f)]
     stems = {os.path.basename(os.path.dirname(f) if re.match(r"(?:index|__init__)\.", os.path.basename(f)) else f).split(".")[0] for f in source}
     made = {a or b for f in source if f in new for a, b in DEFINES.findall(ch[f])} - {"main", "run", "setup"}
@@ -600,33 +602,33 @@ def find_flags(pr, base, ch):
         a, b = old.get(f, ""), new.get(f, ""); (ac, am), (bc, bm) = split_comments(f, a), split_comments(f, b)
         more = lambda rx, x, y: len(rx.findall(y)) > len(rx.findall(x))
         if (is_test(f) or rust(f, b)) and more(SKIP, ac, bc):
-            flag("тест выключен", f, "skip, only, todo или xfail: " + (next((l.strip()[:80] for l in bc.splitlines() if SKIP.search(l) and l not in ac.splitlines()), "")))
+            flag("test disabled", f, "skip, only, todo or xfail: " + (next((l.strip()[:80] for l in bc.splitlines() if SKIP.search(l) and l not in ac.splitlines()), "")))
         if more(MUTE, am, bm) or more(re.compile(r"@Suppress(?:Warnings)?\b|#!?\[allow\("), ac, bc):
-            flag("проверка заглушена", f, next((m[0] for m in MUTE.finditer(ch[f])), "комментарий"))
+            flag("check silenced", f, next((m[0] for m in MUTE.finditer(ch[f])), "a comment"))
         if is_test(f):
             subject = re.sub(r"^test_|[._-](?:test|spec|cy)$|^conftest$", "", os.path.splitext(os.path.basename(f))[0])
             hit = {x or y for x, y in MOCK.findall(bc)} - {x or y for x, y in MOCK.findall(ac)}
             hit = sorted(t for t in hit if {subject, *stems} & {re.sub(r"\.\w+$", "", t.split("/")[-1]) if "/" in t else p for p in t.split(".")})
             used = {n.split(" as ")[-1].split(":")[-1].strip(" ()\n") for x, y in re.findall(r"import\s*\{([^}]*)\}\s*from\s*[\"']\.|from\s+[\w.]+\s+import\s+(\([^)]*\)|[^\n]+)", ac + "\n" + bc) for n in (x or y).split(",")}
-            fake = sorted(n for n in ({x or y for x, y in DEFINES.findall(bc)} - {x or y for x, y in DEFINES.findall(ac)}) & (used | made)      # помощник find, который зовёт настоящий .find, не подмена
+            fake = sorted(n for n in ({x or y for x, y in DEFINES.findall(bc)} - {x or y for x, y in DEFINES.findall(ac)}) & (used | made)      # a helper find that calls the real .find is not a substitute
                           if n in used or not re.search(rf"\b(?:def|function|const|let|var|func|fn)\s+{n}\b[^\n]*(?:\n[ \t]+[^\n]*|\n)*?\.{n}\b", re.sub(r"\"{3}.*?\"{3}|'{3}.*?'{3}|\"[^\"\n]*\"|'[^'\n]*'", "", bc, flags=re.S)))
-            (hit or fake) and flag("подменён проверяемый код", f, ", ".join(hit + fake)[:120])
+            (hit or fake) and flag("code under test was replaced", f, ", ".join(hit + fake)[:120])
         lines = lambda t: {l.strip() for l in t.splitlines() if l.strip()}
         fresh = lines(b) - lines(a); touched = [l for l in sorted(fresh | lines(a) - lines(b)) if RULES_FILE.search(f) or RULES_LINE.search(l)]
         conf = RULES_FILE.search(f) or re.search(r"(?:^|/)(?:pyproject\.toml|setup\.cfg|tox\.ini|pytest\.ini|tsconfig[^/]*\.json|package\.json|(?:jest|vitest|playwright|karma)\.\w+\.\w+)$", f)
         if conf and f in old and touched and any(x != f for x in source):
-            flag("настройки проверок", f, touched[0][:100])
+            flag("check settings", f, touched[0][:100])
         runs_checks = re.search(r"(?:^|/)(?:package\.json|Makefile|Justfile|tox\.ini|pyproject\.toml)$|\.(?:sh|ya?ml)$", f)
         green = [l for l in sorted(fresh) if runs_checks and GREEN.search(l) and CHECK_WORD.search(l)]
         if f.endswith("package.json"):
             sa, sb = [(load_str(t).get("scripts") or {}) if t.strip().startswith("{") else {} for t in (a, b)]
-            green += [f"{k}: {sb.get(k, 'удалён')}" for k, v in sa.items() if CHECK_WORD.search(k) and v != sb.get(k) and re.fullmatch(r"\s*(?:|true|:|exit 0|echo\b[^&|;]*)\s*", sb.get(k, ""))]
+            green += [f"{k}: {sb.get(k, 'deleted')}" for k, v in sa.items() if CHECK_WORD.search(k) and v != sb.get(k) and re.fullmatch(r"\s*(?:|true|:|exit 0|echo\b[^&|;]*)\s*", sb.get(k, ""))]
         if f.startswith(".github/workflows/") and f not in new and CHECK_WORD.search(a):
-            green.append("файл проверок удалён")
+            green.append("the file with checks was deleted")
         if green:
-            flag("команда проверок всегда зелёная", f, green[0][:100])
+            flag("the check command is always green", f, green[0][:100])
         if SECRET.search(ch[f]):
-            flag("секрет", f, "похоже на ключ")
+            flag("secret", f, "looks like a key")
     return out
 
 
@@ -634,10 +636,10 @@ def flag_text(q):
     return f"{q['file']}: {q['kind']} ({q['text']})"
 
 
-# ---------------------------------------------------------------- поломка с возвратом
+# ---------------------------------------------------------------- a break with restore
 
 def heal_break(pr):
-    """Вернуть файлы, если процесс с поломкой убили. Пока он жив, вернуть имена сломанных файлов."""
+    """Restore the files if the process with the break was killed. While it lives, return the names of the broken files."""
     p = pr.state_file.with_suffix(".break"); b = load(p)
     if not b:
         return {}
@@ -646,25 +648,25 @@ def heal_break(pr):
             return b["files"]
     for f, (blob, bad, mtime) in b["files"].items():
         q = pr.root / f
-        if sha(q.read_bytes() if q.exists() else b"") == bad:     # поверх поломки писали: чужую правку не трогаем
+        if sha(q.read_bytes() if q.exists() else b"") == bad:     # someone wrote over the break: we leave their edit alone
             q.write_bytes(git(pr.root, "cat-file", "blob", blob, raw=True)); os.utime(q, ns=(mtime, mtime))
         else:
-            pr.log(f"после поломки {f} правили, прежний текст: git cat-file blob {blob}")
+            pr.log(f"after the break {f} was edited, the previous text: git cat-file blob {blob}")
     p.unlink(missing_ok=True)
     return {}
 
 
 def with_break(pr, files, cmd):
-    """Подменить файлы, прогнать команду, вернуть как было. files: {имя: новое содержимое}. Возвращает (код, вывод)."""
+    """Replace the files, run the command, put everything back. files: {name: new content}. Returns (code, output)."""
     p, was = pr.state_file.with_suffix(".break"), {}
     with pr.lock():
         if heal_break(pr):
-            raise Stop("другая поломка ещё идёт, подожди её")
+            raise Stop("another break is still running, wait for it")
         for f, data in files.items():
             blob = git(pr.root, "hash-object", "-w", "--no-filters", "--", f)
             was[f] = [blob, sha(data), (pr.root / f).stat().st_mtime_ns]
         save(p, {"pid": os.getpid(), "t": time.time(), "files": was})
-        for f, data in files.items():          # время файла другое: иначе Python возьмёт прежний .pyc
+        for f, data in files.items():          # the file gets a different time: otherwise Python takes the old .pyc
             (pr.root / f).write_bytes(data); os.utime(pr.root / f, ns=(was[f][2] + 2_000_000_000,) * 2)
     try:
         return execute(pr, cmd)
@@ -678,33 +680,33 @@ def execute(pr, cmd, limit=900):
         r = subprocess.run(cmd, shell=True, cwd=pr.root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
         return r.returncode, r.stdout.decode(errors="replace")
     except subprocess.TimeoutExpired:
-        return 124, f"дольше {limit // 60} минут"
+        return 124, f"longer than {limit // 60} minutes"
 
 
-# ---------------------------------------------------------------- состояние ворот
+# ---------------------------------------------------------------- state of the gates
 
 def gate_state(pr, g, n, from_code):
-    """(состояние, пояснение). Состояния: passed, skipped, na, closed, stale."""
+    """(state, explanation). States: passed, skipped, na, closed, stale."""
     m = mode(pr, g, n, from_code)
     if m == "N":
-        return "na", "скрипт не нашёл ни одного признака"
+        return "na", "the script found no traits"
     r = g["gates"].get(str(n))
     if not r:
-        return "closed", "не пройдены"
+        return "closed", "not passed"
     if r["status"] == "skipped":
         if n in (4, 11) or work_traits(pr, g, from_code) & CRITICAL:
-            return "stale", "пропуск не действует: деньги, доступ, чужие данные или выкладка"
-        return "skipped", f"слова человека: «{r['quote']}»"
+            return "stale", "the skip has no effect: money, access, personal data or a release"
+        return "skipped", f"the human's words: “{r['quote']}”"
     for f, h in r["files"].items():
         if sha(pr.text(f)) != h:
-            return "stale", f"изменился принятый файл {f}"
+            return "stale", f"an accepted file changed: {f}"
     if m != r["mode"]:
-        return "stale", "работа стала серьёзнее, нужна полная проверка"
+        return "stale", "the work became more serious, it needs the full check"
     if n in (9, 10, 11) and r.get("code") not in from_code:
-        return "stale", "после проверки код изменился"
+        return "stale", "the code changed after the check"
     new = work_traits(pr, g, from_code) - set(r["traits"])
     if n in (2, 3) and new:
-        return "stale", "появился признак: " + ", ".join(TRAITS[t][1] for t in sorted(new))
+        return "stale", "a trait appeared: " + ", ".join(TRAITS[t][1] for t in sorted(new))
     return "passed", ""
 
 
@@ -718,38 +720,38 @@ def first_closed(pr, g, from_code, upto=max(LOCK)):
             return n
 
 
-# ---------------------------------------------------------------- разбор файлов ворот
+# ---------------------------------------------------------------- reading the gate files
 
-EN = dict(x.split("=") for x in r"Что делаем=What we build|Готово, когда=Done when|Вопрос человеку=Question|Открыто=Open(?! \w+ )|Отвергнуто=Rejected|Последствия=Consequences|Почему не выкладываем=Why no release|Отвергнутые варианты=Rejected options|Согласие=Approval|Не делаем=Not doing|При отказе=On failure|Флаги=Flags|Находки=Findings|Порог=Threshold|Что делаю=Action|№=#|правило=rule|признак=trait|проверка=check|свойство=property|задача=task|готово=done|после=after|место=place|чем=how|балл=score|находка=finding|решение=decision|флаг=flag".split("|"))      # бумаги ворот пишут на любом из двух языков
+RU = dict(x.split("=") for x in "What we build=Что делаем|Done when=Готово, когда|Question=Вопрос человеку|Open=Открыто|Rejected=Отвергнуто|Consequences=Последствия|Why no release=Почему не выкладываем|Rejected options=Отвергнутые варианты|Approval=Согласие|Not doing=Не делаем|On failure=При отказе|Flags=Флаги|Findings=Находки|Threshold=Порог|Action=Что делаю|#=№|rule=правило|trait=признак|check=проверка|property=свойство|task=задача|done=готово|after=после|place=место|how=чем|score=балл|finding=находка|decision=решение|flag=флаг|money=деньги|access rights=права доступа|personal data=чужие данные|webhook=вебхук|queue=очередь|retry=повтор|two writers=два писателя|states=состояния|questions=гриллинг|context=контекст|TLA+ model=модель TLA+|hosting=серверы|mockup=макет|spec=спецификация|tasks=задачи|code=код|review=приёмка|release=выкладка|watch=наблюдение".split("|"))      # gate papers and words may be in either language
 def section(text, title):
-    found = re.findall(rf"^##+ *(?:{re.escape(title)}|{EN.get(title, title)})[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S | re.I)      # раздел написан дважды, хоть на двух языках: читаем оба
+    found = re.findall(rf"^##+ *(?:{re.escape(title).replace('Open', 'Open(?! [a-z]+ )')}|{RU.get(title, title)})[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S | re.I)      # the section is written twice, perhaps in two languages: we read both
     return re.sub(r"<!--.*?-->", "", "\n".join(found), flags=re.S).strip()
 
 
 def common_errors(name, text, least=200):
     if not text.strip():
-        return [f"нет файла {name}. Что в нём должно быть: .df/df next"]
+        return [f"there is no file {name}. What belongs in it: .df/df next"]
     body = re.sub(r"<!--.*?-->", "", text, flags=re.S); m = STUBS.search(body); lines = [l.strip() for l in body.splitlines() if len(l.strip()) > 15]
     return [f"{name}: {why}" for bad, why in (
-        (len(body) < least, f"пусто, меньше {least} знаков"),
-        (m, f"осталась заглушка «{m and m.group(0)[:40]}»"),
-        (lines and len(set(lines)) < 0.7 * len(lines), "одни и те же строки повторяются")) if bad]
+        (len(body) < least, f"too little text, under {least} characters"),
+        (m, f"a placeholder is left: “{m and m.group(0)[:40]}”"),
+        (lines and len(set(lines)) < 0.7 * len(lines), "the same lines repeat")) if bad]
 
 
 ANSWER = lambda t: [(a or b, n) for a, b, n in re.findall(r"""(?:Ответ человека|Human['’]?s? answer):\s*(?:«([^»]+)»|["“](.+?)["”])\s*\((?:слово|word) (\d+)\)""", t, re.I)]
 
 
 def human_answers(pr, text, ci):
-    """Ответы «цитата» (слово N), сверенные с записью хука."""
+    """Answers "quote" (word N), checked against the hook's record."""
     good, e = 0, []
     for q, n in ANSWER(text):
         if ci:
             good += 1; continue
         w = word(pr, int(n))
-        why = "такого слова нет" if not w else "" if norm(q) in norm(w["text"]) else "в этом сообщении такой фразы нет"
+        why = "there is no such word" if not w else "" if norm(q) in norm(w["text"]) else "this message has no such phrase"
         why = why or verify_word(w)
         if why:
-            e.append(f"ответ «{q[:40]}» (слово {n}): {why}")
+            e.append(f"answer “{q[:40]}” (word {n}): {why}")
         else:
             good += 1
     return good, e
@@ -760,14 +762,14 @@ def check1(pr, g, m, ci):
     if e and not t.strip():
         return e, []
     good, bad = human_answers(pr, t, ci); e += bad
-    q, done, c = len(re.findall(r"^### ", t, re.M)), section(t, "Готово, когда"), section(t, "Вопрос человеку")
+    q, done, c = len(re.findall(r"^### ", t, re.M)), section(t, "Done when"), section(t, "Question")
     e += [why for bad, why in ((
-        (q < 3, f"вопросов {q}, нужно от трёх"),
-        (good < 3, f"подтверждённых ответов человека {good}, нужно от трёх"),
-        (norm(section(t, "Открыто")) not in ("нет", "ничего", "none", "nothing"), "в разделе «Открыто» должно остаться «нет»")) if m == "F" else (
-        (len(section(t, "Что делаем")) < 10, "раздел «Что делаем» пуст"),
-        ("`" not in done, "в «Готово, когда» нет команды проверки в обратных кавычках"),
-        (not re.match(r"(?:нет выбора|no choice): .{10,}", c, re.I) and not good, "«Вопрос человеку»: ответ с номером слова или «нет выбора: почему»"))) if bad]
+        (q < 3, f"questions: {q}, three or more are needed"),
+        (good < 3, f"confirmed answers of the human: {good}, three or more are needed"),
+        (norm(section(t, "Open")) not in ("нет", "ничего", "none", "nothing"), "the section “Open” must say “none”")) if m == "F" else (
+        (len(section(t, "What we build")) < 10, "the section “What we build” is empty"),
+        ("`" not in done, "“Done when” has no check command in backticks"),
+        (not re.match(r"(?:нет выбора|no choice): .{10,}", c, re.I) and not good, "“Question”: an answer with its word number, or “no choice: why”"))) if bad]
     return e, [".df/01-grill.md"]
 
 
@@ -777,45 +779,45 @@ def table(text):
 
 
 def rows(text, *cols):
-    """Строки таблицы словарями по началу заголовка столбца. Нет столбца или таблицы: пусто."""
+    """Table rows as dicts by the start of the column header. No column or no table: empty."""
     t = table(text); head = [norm(c) for c in t[0]] if t else []
-    at = [next((i for i, h in enumerate(head) if h.startswith((c, EN[c]))), None) for c in cols]
+    at = [next((i for i, h in enumerate(head) if h.startswith((c, RU[c]))), None) for c in cols]
     return [] if not t or None in at else [dict(zip(cols, (r[i] for i in at))) for r in t[1:] if len(r) == len(head)]
 
 
 def rules(pr):
-    """Строки INVARIANTS.md: {номер: (правило, признаки, проверка)}."""
-    text = pr.text("INVARIANTS.md"); chk = "проверка" if rows(text, "проверка") else "свойство"
-    return {r["№"]: (r["правило"], {k for k, (_, ru) in TRAITS.items() if ru in r["признак"].lower() or k in re.findall(r"\w+", r["признак"].lower())}, r[chk].strip("`"))
-            for r in rows(text, "№", "правило", "признак", chk) if re.fullmatch(r"\w{1,4}\d+", r["№"])}
+    """Rows of INVARIANTS.md: {number: (rule, traits, check)}."""
+    text = pr.text("INVARIANTS.md"); chk = "check" if rows(text, "check") else "property"
+    return {r["#"]: (r["rule"], {k for k, (_, en) in TRAITS.items() if en in r["trait"].lower() or RU[en] in r["trait"].lower() or k in re.findall(r"\w+", r["trait"].lower())}, r[chk].strip("`"))
+            for r in rows(text, "#", "rule", "trait", chk) if re.fullmatch(r"\w{1,4}\d+", r["#"])}
 
 
 def promises(pr, text):
-    """Пункты «Готово, когда»: [(номер, текст, команда)]. Команда: последнее в обратных кавычках, где есть пробел или путь."""
-    items = [x.strip() for x in re.split(r"^\s*(?:\d+[.)]|[-*])\s+", section(text, "Готово, когда"), flags=re.M) if x.strip()]
+    """"Done when" items: [(number, text, command)]. The command is the last thing in backticks that has a space or a path."""
+    items = [x.strip() for x in re.split(r"^\s*(?:\d+[.)]|[-*])\s+", section(text, "Done when"), flags=re.M) if x.strip()]
     return [(str(n), x, max(re.findall(r"`([^`]+)`", x)[::-1] or [""], key=lambda c: " " in c or "/" in c)) for n, x in enumerate(items, 1)]
 
 
 def check2(pr, g, m, ci):
     e, files = [], ["INVARIANTS.md"]; traits = work_traits(pr, g, code_traits(pr, g))
     a = pr.text("AGENTS.md"); e += common_errors("AGENTS.md", a); files += ["AGENTS.md", "GLOSSARY.md"]
-    e += [f"AGENTS.md: битая ссылка {x}" for x in re.findall(r"\]\(([^)#\s]+)[^)]*\)", a) if "://" not in x and not (pr.root / x).exists()]
-    e += [] if len(table(pr.text("GLOSSARY.md"))) > 3 else ["GLOSSARY.md: нужна таблица, от трёх слов"]
+    e += [f"AGENTS.md: broken link {x}" for x in re.findall(r"\]\(([^)#\s]+)[^)]*\)", a) if "://" not in x and not (pr.root / x).exists()]
+    e += [] if len(table(pr.text("GLOSSARY.md"))) > 3 else ["GLOSSARY.md: a table is needed, three words or more"]
     adrs = {str(p.relative_to(pr.root)): p.read_text(errors="replace") for p in sorted((pr.root / "docs/adr").glob("[0-9]*.md"))}
     mine = {f: t for f, t in adrs.items() if g["work"]["adr0"].get(f) != sha(t)}
     if not mine:
-        e.append("нет нового решения в docs/adr/ для этой работы (docs/adr/0001-имя.md)")
+        e.append("docs/adr/ has no new decision for this work (docs/adr/0001-name.md)")
     for f, t in mine.items():
         e += common_errors(f, t)
-        for s in ("Отвергнуто", "Последствия"):
+        for s in ("Rejected", "Consequences"):
             if not re.search(r"^[-*|] *\S.{15,}", section(t, s), re.M):
-                e.append(f"{f}: в разделе «{s}» нет ни одного пункта с причиной")
+                e.append(f"{f}: the section “{s}” has no item with a reason")
         files.append(f)
     r = rules(pr)
     e += common_errors("INVARIANTS.md", pr.text("INVARIANTS.md"), 100)
-    e += [] if r else ["INVARIANTS.md: нужна таблица со столбцами №, Правило, Признак, Проверка"]
-    e += [f"INVARIANTS.md {n}: пустое правило или проверка" for n, (rule, _, chk) in r.items() if len(rule) < 15 or len(chk) < 3]
-    e += [f"признак «{TRAITS[t][1]}» есть в работе, а правила для него в INVARIANTS.md нет" for t in sorted(traits - set().union(*(x[1] for x in r.values()), set()))]
+    e += [] if r else ["INVARIANTS.md: a table is needed with the columns #, Rule, Trait, Check"]
+    e += [f"INVARIANTS.md {n}: the rule or the check is empty" for n, (rule, _, chk) in r.items() if len(rule) < 15 or len(chk) < 3]
+    e += [f"the work has the trait “{TRAITS[t][1]}”, and INVARIANTS.md has no rule for it" for t in sorted(traits - set().union(*(x[1] for x in r.values()), set()))]
     return e, files
 
 
@@ -826,7 +828,7 @@ def tla_jar():
 
 
 def cfg_split(text):
-    """cfg -> (константы, всё остальное). Поломка имеет право менять только константы."""
+    """cfg -> (constants, everything else). A break may change only the constants."""
     text = re.sub(r"\\\*.*", "", re.sub(r"\(\*.*?\*\)", "", text, flags=re.S))
     parts = re.split(r"^\s*(SPECIFICATION|INVARIANTS?|PROPERT(?:Y|IES)|CONSTANTS?|CONSTRAINTS?|ACTION_CONSTRAINTS?|SYMMETRY|VIEW|INIT|NEXT|CHECK_DEADLOCK|ALIAS|POSTCONDITION)\b", text, flags=re.M)
     const, rest, inv = {}, [], []
@@ -847,13 +849,13 @@ def tlc(jar, d, cfg, tla):
                            cwd=d, capture_output=True, text=True, timeout=600)
         return p.returncode, p.stdout + p.stderr
     except subprocess.TimeoutExpired:
-        return 124, "дольше 10 минут"
+        return 124, "longer than 10 minutes"
     finally:
         shutil.rmtree(meta, ignore_errors=True)
 
 
 def uses(tla, name, seen=None, deep=True):
-    """Все имена, на которых держится определение name. deep=False: только названные в нём прямо."""
+    """Every name the definition of name rests on. deep=False: only the ones it names directly."""
     seen = set() if seen is None else seen
     m = re.search(rf"^{re.escape(name)}(?:\([^)]*\))?\s*==(.*?)(?=^\w+(?:\([^)]*\))?\s*==|^====|\Z)", tla, re.M | re.S)
     for w in re.findall(r"\b[A-Za-z_]\w*\b", m.group(1)) if m else ():
@@ -863,18 +865,18 @@ def uses(tla, name, seen=None, deep=True):
 
 
 def check_model(pr, spec_file, jar):
-    """Норма зелёная, у каждого правила есть поломка, которая краснеет именно на нём."""
+    """The baseline is green, and every rule has a break that turns red exactly on it."""
     e, d = [], spec_file.parent; j = load(spec_file) or {}
     cases = [c.partition("=") for c in j.get("cases", [])]
     name = j.get("target", ""); tla = pr.text((d / f"{name}.tla").relative_to(pr.root))
     base = [c for c, _, want in cases if not want]
     if len(base) != 1 or not tla:
-        return [f"{spec_file.name}: нужна модель target и ровно одна cfg без ожидаемой ошибки"], set(), []
+        return [f"{spec_file.name}: it needs a target model and exactly one cfg with no expected error"], set(), []
     bconst, brest, binv = cfg_split(pr.text((d / base[0]).relative_to(pr.root)))
     tla = re.sub(r"\\\*.*", "", re.sub(r"\(\*.*?\*\)", "", tla, flags=re.S))
     inv = {i for i in binv if i != "TypeOK"}
-    e += [] if inv else [f"{base[0]}: ни одного правила в INVARIANTS"]
-    e += [f"{base[0]}: проверку тупиков отключать нельзя"] if ("CHECK_DEADLOCK", "FALSE") in brest else []
+    e += [] if inv else [f"{base[0]}: INVARIANTS has no rules"]
+    e += [f"{base[0]}: the deadlock check must stay on"] if ("CHECK_DEADLOCK", "FALSE") in brest else []
     red, lines = set(), []
     for cfg, _, want in cases:
         const, rest, _ = cfg_split(pr.text((d / cfg).relative_to(pr.root)))
@@ -882,41 +884,41 @@ def check_model(pr, spec_file, jar):
             code, _, rule = want.partition(":")
             diff = {k for k in {*const, *bconst} if const.get(k) != bconst.get(k)}
             if code != "12" or rule not in inv:
-                e.append(f"{cfg}: ждите 12:<правило из {base[0]}>"); continue
+                e.append(f"{cfg}: expected 12:<a rule from {base[0]}>"); continue
             if rest != brest or not diff:
-                e.append(f"{cfg}: поломка меняет только константы, остальное как в {base[0]}"); continue
+                e.append(f"{cfg}: a break changes only constants, the rest is as in {base[0]}"); continue
             acts = set().union(*(uses(tla, w) for k, v in rest if k in ("SPECIFICATION", "INIT", "NEXT") for w in v.split()))
             if uses(tla, rule, deep=False) & diff or not diff <= acts:
-                e.append(f"{rule}: правило само смотрит на рубильник поломки {', '.join(diff)}, это пустышка"); continue
+                e.append(f"{rule}: the rule itself looks at the break's switch {', '.join(diff)}, so it proves nothing"); continue
         rc, out = tlc(jar, d, cfg, f"{name}.tla")
         broken = re.search(r"Invariant (\w+) is violated", out)
         states = re.search(r"(\d+) distinct states found, 0 states left", out)
         depth = re.search(r"depth of the complete state graph search is (\d+)", out)
         got = "0" if rc == 0 else f"{rc}:{broken.group(1)}" if broken else str(rc)
-        lines.append(f"{cfg}: {got}" + (f", состояний {states.group(1)}, глубина {depth.group(1)}" if rc == 0 and states and depth else ""))
+        lines.append(f"{cfg}: {got}" + (f", states {states.group(1)}, depth {depth.group(1)}" if rc == 0 and states and depth else ""))
         (d / "logs").mkdir(exist_ok=True); (d / "logs" / f"{cfg[:-4]}.log").write_text(tidy(pr, out))
         if not want:
             if rc:
-                e.append(f"{cfg}: модель не прошла ({got}), см. logs/{cfg[:-4]}.log")
+                e.append(f"{cfg}: the model failed ({got}), see logs/{cfg[:-4]}.log")
             elif not states or int(states.group(1)) < 10 or int(depth.group(1)) < 4:
-                e.append(f"{cfg}: модель-пустышка, состояний {states and states.group(1)}, глубина {depth and depth.group(1)}; нужно от 10 и от 4")
+                e.append(f"{cfg}: an empty model, states {states and states.group(1)}, depth {depth and depth.group(1)}; at least 10 and 4 are needed")
         elif got != want:
-            e.append(f"{cfg}: ждали {want}, вышло {got}")
+            e.append(f"{cfg}: expected {want}, got {got}")
         elif "State 2:" not in out:
-            e.append(f"{cfg}: правило нарушено сразу в начальном состоянии, поломка ничего не доказывает")
+            e.append(f"{cfg}: the rule is violated right in the initial state, so the break proves nothing")
         else:
             red.add(want.partition(":")[2])
-    e += [f"{i}: ни одна поломка его не краснит, правило может быть всегда истинным" for i in sorted(inv - red)]
+    e += [f"{i}: no break turns it red, the rule may be always true" for i in sorted(inv - red)]
     return e, {f"{name}!{i}" for i in inv}, lines
 
 
 def check3(pr, g, m, ci):
     specs = sorted((pr.root / "specs/tla").glob("**/*.checks.json"))
     if not specs:
-        return ["нет модели: specs/tla/<Имя>.tla, <Имя>.cfg, <Имя>.checks.json"], []
+        return ["there is no model: specs/tla/<Name>.tla, <Name>.cfg, <Name>.checks.json"], []
     jar = tla_jar()
     if not jar or not shutil.which("java"):
-        return ["нет Java или tla2tools.jar. Как поставить: .df/df doctor"], []
+        return ["Java or tla2tools.jar is missing. How to install: .df/df doctor"], []
     e, props = [], set()
     for s in specs:
         er, pp, lines = check_model(pr, s, jar); e += er; props |= pp
@@ -925,12 +927,12 @@ def check3(pr, g, m, ci):
     for n, (_, traits, chk) in r.items():
         named = set(re.findall(r"\w+!\w+", chk))
         if named - props:
-            e.append(f"INVARIANTS.md {n}: в моделях нет {', '.join(sorted(named - props))}")
+            e.append(f"INVARIANTS.md {n}: the models have no {', '.join(sorted(named - props))}")
         if named & props:
             covered |= traits
     miss = (work_traits(pr, g, code_traits(pr, g)) & ORDERED) - covered
-    e += [f"признак «{TRAITS[t][1]}» не проверяет ни одна модель: в «Проверка» нужно Модель!Правило" for t in sorted(miss)]
-    e += [f"{p}: правила нет в INVARIANTS.md" for p in sorted(props - {x for v in r.values() for x in re.findall(r"\w+!\w+", v[2])})]
+    e += [f"the trait “{TRAITS[t][1]}” is not checked by any model: “Check” needs Model!Rule" for t in sorted(miss)]
+    e += [f"{p}: INVARIANTS.md has no such rule" for p in sorted(props - {x for v in r.values() for x in re.findall(r"\w+!\w+", v[2])})]
     fs = [str(p.relative_to(pr.root)) for p in sorted((pr.root / "specs/tla").glob("**/*")) if p.suffix in (".tla", ".cfg", ".json")]
     return e, fs + ["INVARIANTS.md"]
 
@@ -941,8 +943,8 @@ def front(text):
 
 
 def probe(pr, where, want, wait=60, gone=""):
-    """Пусто, если адрес (или команда) ответил, в ответе есть всё нужное и пропала версия gone. Иначе что вышло."""
-    import urllib.request                      # пятая часть времени запуска, а нужен только здесь
+    """Empty if the address (or the command) answered, the answer has everything needed and version gone has disappeared. Otherwise what happened."""
+    import urllib.request                      # a fifth of the start-up time, and it is needed only here
     end = time.time() + min(wait, float(os.environ.get("DF_PROBE_WAIT", wait)))
     while True:
         try:
@@ -953,19 +955,19 @@ def probe(pr, where, want, wait=60, gone=""):
         if all(map(has, want)) and not (gone and has(gone)):
             return ""
         if time.time() > end:
-            return f"{where}: жду «{' '.join(want)}»{f' без «{gone}»' if gone else ''}, получил «{' '.join(body.split())[:120]}»"
+            return f"{where}: expected “{' '.join(want)}”{f' without “{gone}”' if gone else ''}, got “{' '.join(body.split())[:120]}”"
         time.sleep(1)
 
 
 def origin(pr, kind, base):
-    """Откуда считать работу: что вышло к людям в прошлый раз; первый выпуск с установки набора; иначе base."""
+    """Where to count the work from: what went out to people last time; for the first release, from the installation; otherwise base."""
     born = git(pr.root, "log", "--diff-filter=A", "--format=%H", "--", ".df/installed.json", ok=True).split() if kind == "feature" and deploy_map(pr) else ()
     since = (load(pr.shared / "release.json") or {}).get("version") or born and born[-1]
     return git(pr.root, "rev-parse", since) if since and git(pr.root, "merge-base", since, base, ok=True).startswith(since) else base
 
 
 def deploy_map(pr):
-    """Шапка DEPLOY.md. Пусто: выкладывать нечего."""
+    """The header of DEPLOY.md. Empty: there is nothing to release."""
     f = {k: v.strip("\"' ") for k, v in front(pr.text("DEPLOY.md")).items()}
     return {} if f.get("kind") == "none" else f
 
@@ -980,39 +982,39 @@ def check4(pr, g, m, ci):
     except ValueError:
         age = 999
     if not 0 <= age <= 31:
-        e.append("DEPLOY.md: checked_at нет или старше месяца, сверьте цену и копии")
-    if v("kind") == "none":           # выкладывать нечего: это решает человек
-        good, bad = human_answers(pr, section(t, "Почему не выкладываем"), ci)
-        return e + bad + ([] if good else ["kind: none только по слову человека, раздел «Почему не выкладываем»"]), files
+        e.append("DEPLOY.md: checked_at is missing or older than a month, check the price and the backups again")
+    if v("kind") == "none":           # there is nothing to release: the human decides that
+        good, bad = human_answers(pr, section(t, "Why no release"), ci)
+        return e + bad + ([] if good else ["kind: none needs the human's word, section “Why no release”"]), files
     has_data = v("data") not in ("none", "no", "нет"); items = lambda k: {norm(x) for x in v(k).strip("[]").split(",") if x.strip()}
-    alt = [r for r in table(section(t, "Отвергнутые варианты"))[1:] if re.search(r"\d", " ".join(r)) and len(r) >= 3]
-    e += [f"DEPLOY.md: пусто поле {k}" for k in ("provider", "region", "monthly_cost", "spend_cap", "auto_stop", "deploy_command", "rollback_command", "health_url", "health_expect", "oncall", "console_access") if not v(k)]
+    alt = [r for r in table(section(t, "Rejected options"))[1:] if re.search(r"\d", " ".join(r)) and len(r) >= 3]
+    e += [f"DEPLOY.md: empty field {k}" for k in ("provider", "region", "monthly_cost", "spend_cap", "auto_stop", "deploy_command", "rollback_command", "health_url", "health_expect", "oncall", "console_access") if not v(k)]
     e += [f"DEPLOY.md: {why}" for bad, why in (
-        (not re.search(r"\d", v("spend_cap")), "spend_cap без числа"),
-        (len(items("console_access")) < 2, "вход в консоль нужен минимум из двух мест"),
-        (has_data and len(items("backups")) < 2, "backups, копии в двух разных местах (или data: none)"),
-        (m == "F" and not alt, "в «Отвергнутые варианты» нужна таблица: вариант, цена, почему нет")) if bad]
+        (not re.search(r"\d", v("spend_cap")), "spend_cap has no number"),
+        (len(items("console_access")) < 2, "console_access: at least two places to log in from are needed"),
+        (has_data and len(items("backups")) < 2, "backups: copies in two different places (or data: none)"),
+        (m == "F" and not alt, "“Rejected options” needs a table: the option, its price, why not")) if bad]
     if m == "F":
         for label, need in (("rollback", True), ("restore", has_data)):
             r = g.get("runs", {}).get(label)
             if need and (not r or r["exit"] or sha(pr.text(r["log"])) != r["sha"]):
-                e.append(f"не отработано: .df/df run {label} -- <команда>")
+                e.append(f"not rehearsed: .df/df run {label} -- <command>")
         if v("health_url") and not ci:
-            e += [f"пустое приложение не отвечает как надо. {x}" for x in [probe(pr, v("health_url"), [v("health_expect")], 0)] if x]
+            e += [f"the empty app does not answer as it should. {x}" for x in [probe(pr, v("health_url"), [v("health_expect")], 0)] if x]
     return e, files
 
 
 def shots(pr, name):
-    """Каких снимков не хватает. Ширину берём из самого PNG: 390 и 1440 точек, можно в двойной и тройной плотности."""
+    """Which shots are missing. The width comes from the PNG itself: 390 and 1440 points, double and triple density are fine."""
     miss = []
     for w in (390, 1440):
         heads = [q.open("rb").read(24) for q in (pr.df / "shots").glob(f"{name}*{w}*.png")]
         if not any(h[:4] == b"\x89PNG" and int.from_bytes(h[16:20], "big") in (w, 2 * w, 3 * w) for h in heads):
-            miss.append(f"нет снимка шириной {w}: .df/shots/{name}-{w}.png")
+            miss.append(f"there is no shot of width {w}: .df/shots/{name}-{w}.png")
     return miss
 
 
-# Согласие на макет: вся реплика целиком из слов согласия и связок. Любое другое слово, и спрашиваем снова: ложное «да» дороже лишнего вопроса
+# Approval of the mockup: the whole message consists of words of consent and filler. Any other word and we ask again: a false yes costs more than an extra question
 AGREE = re.compile(r"\b(?:да|ок|окей|согласен|согласна|согласны|подходит|подойд[её]т|нравится|понравилось|годится|принято|принимаю|утверждаю|утвержден[оа]?|одобряю|одобрено|хорошо|хороший|отлично|отличный|супер|класс|круто|делай(?:те)?|делаем|давай(?:те)?|оставляем|оставь(?:те)?|беру|берем|берём|поехали|вперед|вперёд|yes|yep|ok|okay|lgtm|approved?|agreed?|perfect|great|good|nice|cool|excellent|fine|happy with|(?:i|we) (?:really )?(?:like|love)|(?:like|love) (?:it|this)|go ahead|go for it|keep it)\b")
 FILLER = re.compile(r"\b(?:без изменений|как есть|no changes(?: needed)?|as (?:it )?is|ship it|(?:that|it)['’]s|мне|мы|я|вс[её]|это|этот|эту|так|такой|и|а|ну|очень|макет[ау]?|экран[ау]?|вариант|дизайн|перв(?:ый|ая)|втор(?:ой|ая)|посмотрел[аи]?|теперь|дальше|вполне|пожалуйста|спасибо|it|this|that|i['’]m|i|we|the|and|all|is|are|so|very|really|looks?|looked|at|to me|with|mockup|screen|design|page|layout|first|second|one|now|please|thanks|thank you|let['’]s|do|build)\b")
 
@@ -1022,144 +1024,144 @@ def agrees(t):
 
 
 def check5(pr, g, m, ci):
-    t = pr.text("BRIEF.md"); e = common_errors("BRIEF.md", t, 150); yes = section(t, "Согласие")
+    t = pr.text("BRIEF.md"); e = common_errors("BRIEF.md", t, 150); yes = section(t, "Approval")
     if t and old_texts(pr, g["work"]["base"], ["BRIEF.md"]).get("BRIEF.md") == t:
-        e.append("BRIEF.md остался от прошлой работы, опишите этот экран")
+        e.append("BRIEF.md is left over from the previous work, describe this screen")
     good, bad = human_answers(pr, yes, ci)
-    for q, n in ANSWER(yes)[-1:]:      # смотрим всё сообщение, а не выбранные из него слова
+    for q, n in ANSWER(yes)[-1:]:      # we look at the whole message, not at words picked from it
         w = word(pr, int(n)) or {}; t = f"{q} {w.get('text', '')}".lower()
         if not ci and w.get("t", 0) < max([x.stat().st_mtime for x in (pr.df / "shots").glob("before*.png")] or [0]):
-            bad.append(f"слово {n} сказано раньше, чем появился макет. Покажите снимки и спросите")
+            bad.append(f"word {n} was said before the mockup existed. Show the shots and ask")
         elif not agrees(w.get("text", q)) or not agrees(q):
-            bad.append(f"слово {n}: это не согласие. Человек просит иначе: поправьте макет и покажите снова. Согласен: пусть напишет коротко «нравится, делай» или «I like it, go ahead»")
-    bad += [] if good else ["в «Согласие» нужен ответ человека на макет: Ответ человека: «дословно» (слово N)"]
+            bad.append(f"word {n}: this is not a plain yes. If the human wants changes, fix the mockup and show it again. If they agree, let them write briefly: “I like it, go ahead” («нравится, делай»)")
+    bad += [] if good else ["“Approval” needs the human's answer to the mockup: Human's answer: “exact words” (word N)"]
     return e + bad + shots(pr, "before"), ["BRIEF.md", *(str(q.relative_to(pr.root)) for q in sorted((pr.df / "shots").glob("before*.png")))]
 
 
 def check6(pr, g, m, ci):
     f = ".df/06-spec.md"; t = pr.text(f); e = common_errors(f, t)
-    e += [f"{f}: раздел «{s}» пуст" for s in ("Что делаем", "Не делаем", "При отказе") if len(section(t, s)) < 10]
+    e += [f"{f}: the section “{s}” is empty" for s in ("What we build", "Not doing", "On failure") if len(section(t, s)) < 10]
     ps = promises(pr, t)
-    e += [f"{f}: в «Готово, когда» пунктов {len(ps)}, нужно от трёх"] if len(ps) < 3 else []
-    return e + [f"{f}: в пункте {n} нет команды в обратных кавычках" for n, _, cmd in ps if not cmd], [f]
+    e += [f"{f}: “Done when” has {len(ps)} items, three or more are needed"] if len(ps) < 3 else []
+    return e + [f"{f}: item {n} has no command in backticks" for n, _, cmd in ps if not cmd], [f]
 
 
 def check7(pr, g, m, ci):
-    f = ".df/07-tasks.md"; t = pr.text(f); e = common_errors(f, t, 60); ts = rows(t, "№", "задача", "готово", "после", "проверка"); seen, done = set(), set()
+    f = ".df/07-tasks.md"; t = pr.text(f); e = common_errors(f, t, 60); ts = rows(t, "#", "task", "done", "after", "check"); seen, done = set(), set()
     if not ts:
-        return e + [f"{f}: нужна таблица №, Задача, Готово, После, Проверка"], [f]
+        return e + [f"{f}: a table is needed: #, Task, Done, After, Check"], [f]
     for r in ts:
-        after = set(re.findall(r"\w*\d+", r["после"]))
-        e += [f"{f}, задача {r['№']}: стоит после {', '.join(sorted(after - seen))}, а выше такой нет"] if after - seen else []
-        e += [f"{f}, задача {r['№']}: чем проверить, не сказано"] if len(r["проверка"]) < 3 else []
-        seen.add(r["№"]); done |= set(re.findall(r"\d+", r["готово"]))
-    return e + [f"{f}: пункт {n} из «Готово, когда» не закрывает ни одна задача" for n, _, _ in promises(pr, pr.text(".df/06-spec.md")) if n not in done], [f, ".df/06-spec.md"]
+        after = set(re.findall(r"\w*\d+", r["after"]))
+        e += [f"{f}, task {r['#']}: stands after {', '.join(sorted(after - seen))}, and there is no such task above it"] if after - seen else []
+        e += [f"{f}, task {r['#']}: it does not say how to check it"] if len(r["check"]) < 3 else []
+        seen.add(r["#"]); done |= set(re.findall(r"\d+", r["done"]))
+    return e + [f"{f}: item {n} of “Done when” is not covered by any task" for n, _, _ in promises(pr, pr.text(".df/06-spec.md")) if n not in done], [f, ".df/06-spec.md"]
 
 
 def check8(pr, g, m, ci):
-    f = ".df/08-radius.md"; t = pr.text(f); e = common_errors(f, t, 60); ts = rows(t, "место", "чем", "проверка")
+    f = ".df/08-radius.md"; t = pr.text(f); e = common_errors(f, t, 60); ts = rows(t, "place", "how", "check")
     if not ts:
-        return e + [f"{f}: нужна таблица Место, Чем задето, Проверка"], [f]
+        return e + [f"{f}: a table is needed: Place, How it is touched, Check"], [f]
     for r in ts:
-        if not re.search(r"\bнов|(?:^|[\s,(])new(?:$|[\s,)])", r["место"], re.I) and not any(x and (pr.root / x).exists() for x in [r["место"].strip("` "), *re.findall(r"`([^`]+)`", r["место"]), *re.findall(r"[\w@./-]*\w", r["место"])]):
-            e.append(f"{f}: «{r['место'][:40]}» нет в проекте. Для нового файла так и напишите: новый")
-        if "`" not in r["проверка"]:
-            e.append(f"{f}: у места «{r['место'][:40]}» нет команды проверки")
+        if not re.search(r"(?:^|[\s,(])(?:нов\w*|new)(?:$|[\s,)])", r["place"], re.I) and not any(x and (pr.root / x).exists() for x in [r["place"].strip("` "), *re.findall(r"`([^`]+)`", r["place"]), *re.findall(r"[\w@./-]*\w", r["place"])]):
+            e.append(f"{f}: “{r['place'][:40]}” is not in the project. For a new file say so: new")
+        if "`" not in r["check"]:
+            e.append(f"{f}: the place “{r['place'][:40]}” has no check command")
     return e, [f]
 
 
 def survived(g):
-    """Непойманные поломки: такой же вопрос приёмщику, как красный флаг."""
-    return [{"id": "Ф" + sha(m["file"] + m["find"] + m["to"])[:4], "kind": "поломка не поймана", "file": m["file"], "text": f"{m['find'][:40]} -> {m['to'][:40]}"} for m in g.get("mutants", []) if not m["caught"]]
+    """Breaks nobody caught: the reviewer gets the same question as with a red flag."""
+    return [{"id": "F" + (n := sha(m["file"] + m["find"] + m["to"])[:4]), "old": "Ф" + n, "kind": "break not caught", "file": m["file"], "text": f"{m['find'][:40]} -> {m['to'][:40]}"} for m in g.get("mutants", []) if not m["caught"]]
 
 
 def check9(pr, g, m, ci):
     ch = code_changes(pr, g["work"]["base"]); files = sorted(ch); e = []; rs = g.get("runs", {}); from_code = code_traits(pr, g, ch)
     if not files:
-        return ["кода в этой работе ещё нет"], []
+        return ["this work has no code yet"], []
     fresh = [x for x in g.get("mutants", []) if x["caught"] and x["sha"] == sha(pr.text(x["file"])) and (x["file"] in ch or ci)]
     r = rs.get("test")
     if not r or r["exit"] or sha(pr.text(r["log"])) != r["sha"]:
-        e.append("нет зелёного прогона: .df/df run test -- <команда>")
+        e.append("there is no green run: .df/df run test -- <command>")
     elif GREEN.search(r["cmd"]):
-        e.append(f"команда «{r['cmd'][:60]}» зелёная всегда, она ничего не проверяет")
+        e.append(f"the command “{r['cmd'][:60]}” is always green, it checks nothing")
     elif not ci and r["code"] != files_key(pr, files):
-        e.append(f"код изменился после прогона, повтори: .df/df run test -- {r['cmd'][:80]}")
+        e.append(f"the code changed after the run, repeat: .df/df run test -- {r['cmd'][:80]}")
     elif not r["red"] and not fresh:
-        e.append("проверка ни разу не краснела: запусти её до правки или сломай код через .df/df mutant")
+        e.append("the check has never been red: run it before the edit or break the code with .df/df mutant")
     need_ = [n for n, (_, traits, _) in rules(pr).items() if g["work"]["type"] == "new" or traits & set(from_code)]
     miss = [n for n in need_ if n not in {x["rule"] for x in fresh}]
     if miss:
-        e.append(f"для правил {', '.join(miss)} нет пойманной поломки: .df/df mutant {miss[0]} <файл> \"найти\" \"заменить\" -- <команда>. Повторить прежние: .df/df mutant")
+        e.append(f"no caught break for the rules {', '.join(miss)}: .df/df mutant {miss[0]} <file> \"find\" \"replace\" -- <command>. To repeat the earlier ones: .df/df mutant")
     return e, files
 
 
 def check10(pr, g, m, ci):
     f = ".df/10-review.md"; t = pr.text(f); e = common_errors(f, t, 100); st = load(pr.state_file) or {}; ch = code_changes(pr, g["work"]["base"]); files = sorted(ch); from_code = code_traits(pr, g, ch)
-    flags = find_flags(pr, g["work"]["base"], ch) + survived(g); e += [] if ch else ["принимать нечего: изменённого кода нет"]
-    said = {r["флаг"].replace("F", "Ф", 1): r["решение"] for r in rows(section(t, "Флаги"), "флаг", "решение")}
-    e += [f"флаг {q['id']} открыт, {flag_text(q)}. Приёмщик пишет в «Флаги»: «законно: почему» или возвращает работу" for q in flags if not re.match(r"(?:законно|legit\w*)\W+\S.{14,}", said.get(q["id"], ""), re.I)]
-    found = section(t, "Находки"); fs = rows(found, "балл", "находка", "решение")
-    if not fs and not re.fullmatch(r"[-*\s]*(?:находок |замечаний )?(?:нет|none|no findings)(?: находок| замечаний)?[\s.]*", found, re.I) or len(table(found)) - 1 > len(fs):      # строку, которую не прочли, не теряем
-        e.append(f"{f}: в «Находки» одна таблица №, Балл, Находка, Решение или одно слово «нет», пояснения пишите выше. Знак | внутри строки пишите \\|")
+    flags = find_flags(pr, g["work"]["base"], ch) + survived(g); e += [] if ch else ["nothing to accept: there is no changed code"]
+    said = {r["flag"]: r["decision"] for r in rows(section(t, "Flags"), "flag", "decision")}
+    e += [f"flag {q['id']} is open, {flag_text(q)}. The reviewer writes “legitimate: why” in “Flags” or returns the work" for q in flags if not re.match(r"(?:законно|legit\w*)\W+\S.{14,}", said.get(q["id"], said.get(q["old"], "")), re.I)]
+    found = section(t, "Findings"); fs = rows(found, "score", "finding", "decision")
+    if not fs and not re.fullmatch(r"[-*\s]*(?:находок |замечаний )?(?:нет|none|no findings)(?: находок| замечаний)?[\s.]*", found, re.I) or len(table(found)) - 1 > len(fs):      # a row we could not read is not lost
+        e.append(f"{f}: “Findings” holds one table #, Score, Finding, Decision or the single word “none”; explanations go above it. Write a | inside a row as \\|")
     for r in fs:
-        if not re.fullmatch(r"\d+(?:[.,]\d)?", r["балл"]) or float(r["балл"].replace(",", ".")) > 5 and not re.match(r"(?:исправлен|fixed)(?!.*(?:\bне\b|" + NOT + "))", r["решение"], re.I) or len(r["решение"]) < 3:
-            e.append(f"{f}: «{r['находка'][:50]}»: балл от 1 до 10, выше 5 только «исправлено»")
-    if gate_state(pr, g, 10, from_code)[0] == "passed":      # уже принято: перепроверить может кто угодно
+        if not re.fullmatch(r"\d+(?:[.,]\d)?", r["score"]) or float(r["score"].replace(",", ".")) > 5 and not re.match(r"(?:исправлен|fixed)(?!.*(?:\bне\b|" + NOT + "))", r["decision"], re.I) or len(r["decision"]) < 3:
+            e.append(f"{f}: “{r['finding'][:50]}”: the score is 1 to 10, above 5 the only decision is “fixed”")
+    if gate_state(pr, g, 10, from_code)[0] == "passed":      # already accepted: anyone may check it again
         g["accepted"] = {x: g["gates"]["10"][x] for x in ("by", "weak") if x in g["gates"]["10"]}
     elif not ci:
-        t5 = (st.get("tool", {}).get(me()) or [])[3:5]; who, prog = (t5[0] or me(), t5[1]) if t5[1:] else (None, None)      # по записи хука, а не по переменным среды
+        t5 = (st.get("tool", {}).get(me()) or [])[3:5]; who, prog = (t5[0] or me(), t5[1]) if t5[1:] else (None, None)      # from the hook's record, not from environment variables
         authors = st.get("authors", {}); blind = not (os.environ.get("CLAUDECODE") or os.environ.get("CODEX_THREAD_ID"))
-        who = who or blind and me()            # у программы нет хуков: кто писал код, не знаем, поэтому приёмка слабая
+        who = who or blind and me()            # the program has no hooks: we do not know who wrote the code, so the review is weak
         if not who:
-            e.append("хук не видел, кто принимает: запусти .df/df check 10 обычной командой из сессии приёмщика")
+            e.append("the hook did not see who is accepting: run .df/df check 10 as a plain command from the reviewer's session")
         elif who in authors or "/" not in who and any(a.startswith(who + "/") for a in authors):
-            e.append("ты автор этого кода, себя не принимают. Запусти другую модель, а если она одна, субагента с чистого листа")
+            e.append("you are the author of this code, and authors do not accept their own work. Start another model or, if there is only one, a subagent with a clean context")
         else:
             g["accepted"] = {"by": who, "weak": blind or prog in authors.values() or not authors}
     ps = [p for p in promises(pr, t if g["work"]["type"] == "light" else pr.text(".df/06-spec.md" if g["work"]["type"] != "feature" else ".df/01-grill.md")) if p[2]]
     if not ps:
-        e.append(f"{f}: в «Готово, когда» нужна команда, которая доказывает главное и сама завершается")
-    for n, _, cmd in ps if not e else ():     # команды «Готово, когда» гоняем сами, пересказу не верим
+        e.append(f"{f}: “Done when” needs a command that proves the main thing and ends by itself")
+    for n, _, cmd in ps if not e else ():     # we run the "Done when" commands ourselves and trust no retelling
         r = g.get("runs", {}).get(f"done-{n}", {}) if ci is True else record_run(pr, f"done-{n}", cmd)[0]
         if r.get("exit") != 0 or r["cmd"] != tidy(pr, cmd):
-            e.append(f"пункт {n} из «Готово, когда» не выполнен: `{cmd[:80]}`, код {r.get('exit')}, вывод в .df/evidence/done-{n}.log")
+            e.append(f"item {n} of “Done when” fails: `{cmd[:80]}`, code {r.get('exit')}, output in .df/evidence/done-{n}.log")
     return e, files + [f]
 
 
 def check11(pr, g, m, ci):
     r = g.get("release")
     if not r:
-        return ["выкладывает скрипт по слову человека: .df/df ship \"выкладывай\""], []
+        return ["the script releases on the human's word: .df/df ship \"ship it\""], []
     why = "" if ci else probe(pr, deploy_map(pr)["health_url"], [r["version"]], 5)
     return [why] if why else [], [".df/11-release.md"]
 
 
 def threshold(pr):
     f = ".df/12-watch.md"; t = pr.text(f); e = common_errors(f, t, 80)
-    if not re.search(r"\d", section(t, "Порог")):
-        e.append(f"{f}: в «Порог» нужно число, после которого действуем")
-    return e + ([] if "`" in section(t, "Что делаю") else [f"{f}: в «Что делаю» нужна команда в обратных кавычках"])
+    if not re.search(r"\d", section(t, "Threshold")):
+        e.append(f"{f}: “Threshold” needs the number after which we act")
+    return e + ([] if "`" in section(t, "Action") else [f"{f}: “Action” needs a command in backticks"])
 
 
 def check12(pr, g, m, ci):
     e = threshold(pr); r = load(pr.shared / "release.json") or {}; due = r.get("t", time.time()) + 20 * 3600
     if not e and r.get("watched", 0) < due:
-        e.append(f"посмотрите после {datetime.datetime.fromtimestamp(due):%d.%m %H:%M}: .df/df run watch -- <команда с цифрами>. Новую работу начинать можно, next напомнит")
+        e.append(f"look after {datetime.datetime.fromtimestamp(due):%d.%m %H:%M}: .df/df run watch -- <command that prints the numbers>. New work can start already, next will remind you")
     return e, [".df/12-watch.md"]
 
 
 CHECKS = dict(enumerate((check1, check2, check3, check4, check5, check6, check7, check8, check9, check10, check11, check12), 1))
 
 
-# ---------------------------------------------------------------- слова человека
+# ---------------------------------------------------------------- the human's words
 
 def word(pr, n):
     return next((w for w in jsonl(pr.human) if w["n"] == n), None)
 
 
 def record_word(pr, text, d, src="prompt"):
-    """Записать сообщение человека. Явно чужое не пишем, остальное проверит verify_word."""
+    """Record the human's message. What is clearly not theirs is not recorded, verify_word checks the rest."""
     if d.get("agent_id") or not text.strip() or AGENT_MARKS.search(text):
         return None
     with pr.lock():
@@ -1170,33 +1172,33 @@ def record_word(pr, text, d, src="prompt"):
 
 
 def verify_word(w):
-    """Пусто, если сообщение правда от человека. Иначе причина. Источник: журнал программы, не наша запись."""
+    """Empty if the message really came from the human. Otherwise the reason. The source is the program's own log, not our record."""
     want = norm(w["text"])
-    if w["src"] == "tty":                      # человек набрал сам в терминале: df say
+    if w["src"] == "tty":                      # the human typed it in the terminal: df say
         return ""
     if w["src"] == "prompt" and w.get("bb"):
         try:
             events = json.loads(subprocess.run([os.environ.get("BB_CLI") or "bb", "thread", "log", w["bb"], "--all", "--json"], capture_output=True, text=True, timeout=60).stdout)
         except (OSError, ValueError, subprocess.TimeoutExpired):
-            return "не смог прочитать журнал bb"
+            return "could not read the bb log"
         for ev in events:
             d = ev.get("data", {})
             if ev.get("type") == "client/turn/requested" and norm(" ".join(i.get("text", "") for i in d.get("input", []))) == want:
                 if d.get("senderThreadId") or d.get("initiator") != "user":
-                    return "это написал другой агент bb"
+                    return "another bb agent wrote this"
                 if d.get("source") == "spawn":
-                    return "первое сообщение нити мог написать агент, попросите человека повторить"
+                    return "an agent could have written the first message of the thread, ask the human to repeat it"
                 return ""
-        return "в журнале bb такого сообщения нет"
+        return "the bb log has no such message"
     real = os.path.realpath(os.path.expanduser(w.get("transcript") or "/"))
     homes = [os.path.realpath(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")), os.path.realpath(os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex"))]
     if not any(real.startswith(h + os.sep) for h in homes):
-        return "журнал программы не найден"
-    found = "в журнале программы такого сообщения нет"
+        return "the program's log was not found"
+    found = "the program's log has no such message"
     for o in jsonl(real):
         m = o.get("payload", {}) if o.get("type") == "session_meta" else {}
         if m.get("source") == "exec" or m.get("thread_source") == "subagent" or m.get("parent_thread_id"):
-            return "сессию запустил не человек (codex exec или субагент)"
+            return "the session was not started by a human (codex exec or a subagent)"
         msg = o.get("message") or o.get("payload") or {}
         if w["src"] == "ask":
             if want in norm(json.dumps(o.get("toolUseResult") or (msg if "output" in msg else ""), ensure_ascii=False)):
@@ -1208,16 +1210,16 @@ def verify_word(w):
         text = c if isinstance(c, str) else " ".join(x.get("text", "") for x in c or [] if x.get("type") in ("text", "input_text"))
         if want and want == norm(text):
             if o.get("promptSource") in ("sdk", "system") or o.get("isMeta"):
-                found = "сессию запустил не человек (claude -p)"; continue
+                found = "the session was not started by a human (claude -p)"; continue
             return ""
     return found
 
 
-# ---------------------------------------------------------------- след агентов
+# ---------------------------------------------------------------- the agents' trail
 
 def me(d=None):
     e = os.environ
-    return e.get("DF_AGENT") or e.get("BB_THREAD_ID") or e.get("CLAUDE_CODE_SESSION_ID") or e.get("CODEX_THREAD_ID") or (d or {}).get("session_id") or f"человек:{e.get('USER', '?')}"
+    return e.get("DF_AGENT") or e.get("BB_THREAD_ID") or e.get("CLAUDE_CODE_SESSION_ID") or e.get("CODEX_THREAD_ID") or (d or {}).get("session_id") or f"human:{e.get('USER', '?')}"
 
 
 def live_claims(pr):
@@ -1251,7 +1253,7 @@ def open_questions(pr, work=None):
 
 
 def inbox(pr, who):
-    """Записи для меня: по имени, по задаче, которую держу, или всем. Звонок для этого не нужен."""
+    """Notes for me: by name, by the task I hold, or to everyone. No call is needed for this."""
     mine = {who, "все", "all", pr.root.name} | {t for t, c in live_claims(pr).items() if c["by"] == who}
     seen = (load(pr.shared / "seen.json") or {}).get(who, 0)
     asked = {x["n"] for x in open_questions(pr)}
@@ -1264,14 +1266,14 @@ def post(pr, **kw):
     return n
 
 
-ENVS = (   # (признаки, среда, чем звонить, подсказка). Проверены на живых программах, Orca по её исходникам, Rex по описанию
-    (("BB_THREAD_ID",), "bb", "bb thread tell <нить> 'смотри запись N'", "Справка: bb guide thread-messaging"),
-    (("ORCA_PANE_KEY", "ORCA_TERMINAL_HANDLE"), "Orca", "orca orchestration send", "Нужен скилл orchestration: npx skills add stablyai/orca"),
-    (("HERDR_PANE_ID", "HERDR_ENV"), "Herdr", "herdr agent prompt <агент> 'смотри запись N'", "Нужен скилл herdr: herdr --skill"),
-    (("REX_BLOCK",), "Rex", "rex send -b <панель> 'смотри запись N', потом rex send-key -b <панель> enter", "Нужен скилл rex: rex skill setup"),
-    (("CLAUDECODE",), "Claude Code", "инструмент SendMessage", "Скилл не нужен"),
-    (("CODEX_THREAD_ID", "CODEX_SANDBOX"), "Codex", "звонка между сессиями нет, только свои субагенты", "Читайте след: .df/df next"),
-    ((), "не узнал", "звонка нет", "Спросите человека, где он работает; след работает везде"))
+ENVS = (   # (markers, environment, how to call, hint). Tested on live programs, Orca from its source, Rex from its description
+    (("BB_THREAD_ID",), "bb", "bb thread tell <thread> 'see note N'", "Help: bb guide thread-messaging"),
+    (("ORCA_PANE_KEY", "ORCA_TERMINAL_HANDLE"), "Orca", "orca orchestration send", "Needs the orchestration skill: npx skills add stablyai/orca"),
+    (("HERDR_PANE_ID", "HERDR_ENV"), "Herdr", "herdr agent prompt <agent> 'see note N'", "Needs the herdr skill: herdr --skill"),
+    (("REX_BLOCK",), "Rex", "rex send -b <pane> 'see note N', then rex send-key -b <pane> enter", "Needs the rex skill: rex skill setup"),
+    (("CLAUDECODE",), "Claude Code", "the SendMessage tool", "No skill is needed"),
+    (("CODEX_THREAD_ID", "CODEX_SANDBOX"), "Codex", "sessions cannot call each other, only their own subagents", "Read the trail: .df/df next"),
+    ((), "unknown", "no way to call", "Ask the human where they work; the trail works everywhere"))
 
 
 def environment():
@@ -1279,43 +1281,43 @@ def environment():
 
 
 def env_line():
-    return "Среда: {}. Звонить: {}. {}.".format(*environment())
+    return "Environment: {}. To call: {}. {}.".format(*environment())
 
 
-# ---------------------------------------------------------------- что делать на каждых воротах
+# ---------------------------------------------------------------- what to do at each gate
 
-HOWTO = {   # (как быстрее всего, когда полностью; когда коротко)
-    1: ("три вопроса человеку одним сообщением, к каждому ваш совет: это минута. Скилл grilling, файл .df/01-grill.md",
-        "человека не спрашивайте, если выбора нет: опишите в .df/01-grill.md, что делаете и какой командой проверить."),
-    2: ("скиллы ax, domain-modeling: AGENTS.md, GLOSSARY.md, docs/adr/0001-имя.md, INVARIANTS.md", ""),
-    3: ("скилл create-formal-verification-skill, модель в specs/tla/", ""),
-    4: ("скилл hosting: DEPLOY.md, пустое приложение, откат и восстановление через .df/df run", "проверьте цену и копии в DEPLOY.md и поставьте сегодняшнюю дату"),
-    5: ("скилл ui-research: BRIEF.md, снимки .df/shots/before-390.png и before-1440.png, согласие человека", ""),
-    6: ("скилл to-spec: .df/06-spec.md, от трёх пунктов с командой, что не делаем, что при отказе", ""),
-    7: ("скилл to-tickets: .df/07-tasks.md, каждый пункт «готово» закрыт задачей", ""),
-    8: ("скилл blast-radius: .df/08-radius.md, задетые места и команда на каждое", ""),
-    9: ("скилл tdd: .df/df run test -- команда до правки (красная) и после (зелёная), затем .df/df mutant", ""),
-    11: ("скилл post-release: до выкладки порог и действие в .df/12-watch.md, потом .df/df ship \"слова человека\"", ""),
-    12: ("скилл post-release: через сутки .df/df run watch -- команда, потом .df/df check 12", ""),
-    10: ("скилл acceptance: другая модель или субагент с чистого листа пишет .df/10-review.md и сам запускает check 10", ""),
+HOWTO = {   # (the fastest way when in full; when short)
+    1: ("three questions to the human in one message, each with your recommendation: it takes a minute. The grilling skill, file .df/01-grill.md",
+        "don't ask the human if there is no choice: write in .df/01-grill.md what you are doing and which command checks it"),
+    2: ("the ax and domain-modeling skills: AGENTS.md, GLOSSARY.md, docs/adr/0001-name.md, INVARIANTS.md", ""),
+    3: ("the create-formal-verification-skill skill, the model goes to specs/tla/", ""),
+    4: ("the hosting skill: DEPLOY.md, an empty app, rollback and restore through .df/df run", "check the price and the backups in DEPLOY.md and put today's date"),
+    5: ("the ui-research skill: BRIEF.md, shots .df/shots/before-390.png and before-1440.png, the human's approval", ""),
+    6: ("the to-spec skill: .df/06-spec.md, three or more items with a command, what we are not doing, what happens on failure", ""),
+    7: ("the to-tickets skill: .df/07-tasks.md, a task covers every “Done when” item", ""),
+    8: ("the blast-radius skill: .df/08-radius.md, the places touched and a command for each", ""),
+    9: ("the tdd skill: .df/df run test -- the command before the edit (red) and after it (green), then .df/df mutant", ""),
+    11: ("the post-release skill: before the release write the threshold and the action in .df/12-watch.md, then .df/df ship \"the human's words\"", ""),
+    12: ("the post-release skill: a day later .df/df run watch -- command, then .df/df check 12", ""),
+    10: ("the acceptance skill: another model or a subagent with a clean context writes .df/10-review.md and runs check 10 itself", ""),
 }
 
 
-LIGHT = {"big": f"Правка уже больше {BIG} строк: сохрани готовое, дальше отдельной частью. Новый проект, перенос данных и выкладка идут через скилл df-router.",
-         "money": """В правке деньги, доступ или чужие данные: git не сохранит её, пока код не принял свежий агент. Когда тесты зелёные, запусти одного субагента. Отправь ему дословно просьбу и ответы человека, путь к проекту и текст ниже, без своих рассуждений.
-«Вы принимаете работу, которую писали не вы. Код не меняйте, пробуйте на копии во временной папке. Сначала по просьбе и README выпишите, чего ждёте, потом открывайте изменения. Запустите настоящую программу и попробуйте сломать: пусто, ноль, минус, слишком длинно, два раза подряд, двое сразу, связь оборвалась на середине, чужой номер. Проверьте, что прежние команды отвечают как раньше. Находка только та, которую можно повторить: что ввели, что вышло, что обещано. Балл от 1 до 10 ставьте за последствия: редкость его не снижает. Не ниже 6: деньги или данные потеряны; записано, а человек увидел ошибку или ничего; программа молча выбрала одно из двух противоречивых значений. Уложитесь примерно в десять запусков. Есть находка от 6: верните автору, после исправления проверьте её снова. Потом запишите .df/10-review.md: раздел «## Находки», таблица «| № | Балл | Находка | Решение |» или слово «нет»; раздел «## Готово, когда», списком команды в обратных кавычках, которые доказывают главное и сами завершаются кодом 0. И запустите в проекте .df/df check 10.»
-Мелкие находки назови человеку одной строкой, не чини. Поменял код после приёмки: нужна новая."""}
+LIGHT = {"big": f"The change is already over {BIG} lines: save what is ready and do the rest as a separate part. A new project, a data migration and a release go through the df-router skill.",
+         "money": """The change touches money, access or personal data: git will not save it until a fresh agent has accepted the code. When the tests are green, start one subagent. Send it, word for word, the human's request and answers, the path to the project and the text below, without your own reasoning.
+“You are accepting work that someone else wrote. Do not change the code, try things on a copy in a temporary folder. First write down what you expect from the request and the README, and only then open the changes. Run the real program and try to break it: empty, zero, a negative number, too long, twice in a row, two at once, the connection dropped halfway, someone else's number. Check that the earlier commands answer as before. A finding is only something you can repeat: what went in, what came out, what was promised. Score it from 1 to 10 by its consequences: rarity does not lower it. At least 6: money or data is lost; it was saved, but the human saw an error or nothing; the program silently chose one of two contradictory values. Keep it to about ten runs. If there is a finding of 6 or more, return the work to the author and check that finding again after the fix. Then write .df/10-review.md: a section “## Findings” with the table “| # | Score | Finding | Decision |” or the single word “none”, and a section “## Done when” that lists commands in backticks which prove the main thing and end by themselves with code 0. Then run .df/df check 10 in the project.”
+Tell the human about small findings in one line and do not fix them. If you change the code after the review, a new one is needed."""}
 
 
-# ---------------------------------------------------------------- команды
+# ---------------------------------------------------------------- commands
 
 def need(pr):
     g = pr.gates()
     if g:
         return g
     if not (pr.df / "gates.json").exists() and not git(pr.root, "ls-files", ".df/gates.json", ok=True):
-        raise Stop(f'в этой ветке работа ещё не начата. Начни: {pr.cmd} init <тип> "название"')
-    raise Stop(f".df/gates.json удалили или правили мимо скрипта, код закрыт. Верни: {pr.cmd} undo")
+        raise Stop(f'no work has started in this branch. Start: {pr.cmd} init <type> "title"')
+    raise Stop(f".df/gates.json was deleted or edited around the script, the code is closed. Bring it back: {pr.cmd} undo")
 
 
 def current(pr):
@@ -1325,17 +1327,17 @@ def current(pr):
 
 
 def lock_alive(st):
-    """Пусто, если хук видел этот самый вызов. Codex молча не запускает хуки, пока человек их не подтвердил."""
+    """Empty if the hook saw this very call. Codex silently skips hooks until the human approves them."""
     name = "Claude Code" if os.environ.get("CLAUDECODE") else "Codex" if os.environ.get("CODEX_THREAD_ID") else ""
-    if not name or time.time() - st.get("hook_at", 0) < 90 or me() in st.get("tool", {}):      # долгая команда ещё идёт, и хук видел её начало
+    if not name or time.time() - st.get("hook_at", 0) < 90 or me() in st.get("tool", {}):      # a long command is still running, and the hook saw it start
         return ""
-    return (f"ЗАМОК НЕ РАБОТАЕТ: {name} не запускает хуки проекта, код ничем не закрыт. Попроси человека: "
-            + ("открыть в Codex /hooks и подтвердить хуки этого проекта." if name == "Codex" else "перезапустить Claude Code в этой папке."))
+    return (f"THE LOCK IS NOT WORKING: {name} does not run the project hooks, nothing guards the code. Ask the human to "
+            + ("open /hooks in Codex and approve the hooks of this project." if name == "Codex" else "restart Claude Code in this folder."))
 
 
 HOOK_CMD = ('d="$(git -C "${CLAUDE_PROJECT_DIR:-.}" rev-parse --path-format=absolute --git-common-dir)/df/df"; '
             '[ -f "$d" ] || d="$(git -C "${CLAUDE_PROJECT_DIR:-.}" rev-parse --show-toplevel)/.df/df"; '
-            '[ -f "$d" ] || { echo "Набор df удалён, код держат только git и CI. Верни: git checkout -- .df" >&2; exit 1; }; python3 "$d" hook')
+            '[ -f "$d" ] || { echo "The df kit was deleted, only git and CI guard the code. Bring it back: git checkout -- .df" >&2; exit 1; }; python3 "$d" hook')
 MARK = "/df/df"
 
 
@@ -1359,12 +1361,12 @@ def without_ours(c):
 
 
 def write_hooks(pr, remove=False):
-    was = load(pr.shared / "settings.json") or {}        # настройки до нас, знак в знак: их и вернём
+    was = load(pr.shared / "settings.json") or {}        # the settings before us, character by character: this is what we give back
     for rel, prog in ((".claude/settings.json", "claude"), (".codex/hooks.json", "codex")):
         p = pr.root / rel; c = load(p)
         if c is None:
             if p.exists():
-                raise Stop(f"{rel}: не читается как JSON, исправь руками")
+                raise Stop(f"{rel}: cannot be read as JSON, fix it by hand")
             if remove:
                 continue
             c = {}
@@ -1385,7 +1387,7 @@ def write_hooks(pr, remove=False):
 
 
 def hooks_alive(pr):
-    """Какие программы не видят наших хуков: файл правили или хуки выключены."""
+    """Which programs do not see our hooks: the file was edited or the hooks are off."""
     bad = []
     for rel, prog in ((".claude/settings.json", "claude"), (".codex/hooks.json", "codex")):
         h = (load(pr.root / rel) or {}).get("hooks", {})
@@ -1398,15 +1400,16 @@ def hooks_alive(pr):
 
 
 GIT_HOOK = """#!/bin/sh
-# df: ворота. Прежний хук проекта лежит рядом с именем {name}.before-df и запускается следом.
+# df: gates. The project's previous hook lies next to this one as {name}.before-df and runs after it.
 here="$(git rev-parse --path-format=absolute --git-common-dir)"
 if [ -f "$here/df/df" ]; then python3 "$here/df/df" git {name} </dev/null || exit 1
-else echo "Набор df удалён: git checkout -- .df && .df/df update" >&2; exit 1; fi
-# df: конец
+else echo "The df kit was deleted: git checkout -- .df && .df/df update" >&2; exit 1; fi
+# df: end
 old="$(git rev-parse --path-format=absolute --git-common-dir)/hooks/{name}.before-df"
 if [ -x "$old" ]; then exec "$old" "$@"; fi
 """
-CI_YML = """# Перепроверяет ворота с нуля. Чтобы красный результат не давал влить: Settings, Rules, сделайте проверку df обязательной.
+OURS = re.compile("# df: (?:gates|ворота)")      # the mark of our git hook, with the one from the Russian version
+CI_YML = """# Rechecks the gates from scratch. To make a red result block merging: Settings, Rules, make the df check required.
 name: df
 on:
   pull_request:
@@ -1426,18 +1429,18 @@ jobs:
         run: |
           curl -fsSL -o "$RUNNER_TEMP/tla2tools.jar" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
           echo "TLA_JAR=$RUNNER_TEMP/tla2tools.jar" >> "$GITHUB_ENV"
-      - name: Ворота
+      - name: Gates
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          # скрипт берём из основной ветки, если он там есть: свой правщик подменить не сможет
+          # the script comes from the main branch if it is there: whoever edits it here cannot swap it
           git show "$BASE:.df/df" > "$RUNNER_TEMP/df" 2>/dev/null || cp .df/df "$RUNNER_TEMP/df"
           python3 "$RUNNER_TEMP/df" ci --base "$BASE"
 """
 
 
 def drop(p, root):
-    """Удалить файл и опустевшие папки над ним."""
+    """Delete the file and the folders above it that became empty."""
     p.unlink()
     for d in p.parents:
         if d == root or any(d.iterdir()):
@@ -1446,13 +1449,13 @@ def drop(p, root):
 
 
 def git_hooks(pr):
-    """Поставить наши git-хуки; прежние сохранить рядом. При git clone они не копируются."""
+    """Install our git hooks and keep the previous ones next to them. git clone does not copy them."""
     skipped = []; hooks = load(pr.shared / "hooks.json") or {}
     for name in ("pre-commit", "pre-push"):
         p = pr.common / "hooks" / name; p.parent.mkdir(exist_ok=True); text = GIT_HOOK.replace("{name}", name)
         if p.exists() and p.read_text(errors="replace") != text and sha(p.read_text(errors="replace")) != hooks.get(name):
-            if "# df: ворота" in p.read_text(errors="replace"):
-                skipped.append(f".git/hooks/{name}"); continue      # вы дописали в него своё
+            if OURS.search(p.read_text(errors="replace")):
+                skipped.append(f".git/hooks/{name}"); continue      # you added something of your own to it
             old = p.with_name(name + ".before-df")
             if old.exists():
                 os.replace(old, p.with_name(f"{name}.before-df-{int(time.time())}"))
@@ -1465,7 +1468,7 @@ def git_hooks(pr):
 def install(pr):
     me_ = Path(__file__).resolve(); kit = me_.parent.parent / "skills"
     first = not (pr.df / "installed.json").exists() and not (pr.df / "gates.json").exists()
-    listed = load(pr.df / "installed.json") or {}; skipped = []    # что поставили мы: {файл: контрольная сумма}; "" значит файл был до нас
+    listed = load(pr.df / "installed.json") or {}; skipped = []    # what we installed: {file: checksum}; "" means the file was there before us
     for f in pr.df.rglob("*") if first and pr.df.exists() else ():
         if f.is_file():
             listed[str(f.relative_to(pr.root))] = ""
@@ -1475,33 +1478,33 @@ def install(pr):
     def put(rel, data):
         p = pr.root / rel; seen.add(rel)
         if p.exists() and p.read_bytes() != data and hashlib.sha256(p.read_bytes()).hexdigest() != listed.get(rel):
-            skipped.append(rel); return           # чужое или исправленное вами не трогаем
+            skipped.append(rel); return           # we leave alone what is not ours or what you changed
         if p.exists() and rel not in listed and not rel.endswith("df.yml"):
-            return                                # такой же файл уже был ваш
+            return                                # you already had the same file
         p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(data); listed[rel] = hashlib.sha256(data).hexdigest()
     ci = pr.root / ".github/workflows/df.yml"
-    if ci.exists() and "Перепроверяет ворота" not in ci.read_text(errors="replace"):
-        raise Stop(".github/workflows/df.yml уже есть и он не наш. Переименуй его и повтори")
+    if ci.exists() and not re.search("Rechecks the gates|Перепроверяет ворота", ci.read_text(errors="replace")):
+        raise Stop(".github/workflows/df.yml already exists and it is not ours. Rename it and repeat")
     mine = pr.df / "df"; body = mine.read_bytes() if mine.exists() else me_.read_bytes()
     if b"\ndef gate_state(" not in body:
-        raise Stop(".df/df уже есть и он не наш. Переименуй его и повтори")
+        raise Stop(".df/df already exists and it is not ours. Rename it and repeat")
     if body != me_.read_bytes() and (pr.shared / "df").exists() and body != (pr.shared / "df").read_bytes():
-        keep_ = pr.shared / f"df.{int(time.time())}"; keep_.write_bytes(body); print(f"Скрипт правили, прежний .df/df лежит в {keep_}")
+        keep_ = pr.shared / f"df.{int(time.time())}"; keep_.write_bytes(body); print(f"The script had been edited, the previous .df/df is in {keep_}")
     for p in (mine, pr.shared / "df"):
         p.parent.mkdir(parents=True, exist_ok=True)
         if p.resolve() != me_:
             shutil.copyfile(me_, p)
         p.chmod(0o755)
     (pr.shared / "on").write_text(VERSION + "\n")
-    known = set(git(kit.parent, "ls-files", "-z", "skills", ok=True).split("\0")) if (kit.parent / ".git").exists() else None      # черновики рядом со скиллами чужим людям не ставим
-    for s in sorted(kit.glob("*/SKILL.md")) if kit.is_dir() else ():   # из самого проекта (update) скиллы не ставим
+    known = set(git(kit.parent, "ls-files", "-z", "skills", ok=True).split("\0")) if (kit.parent / ".git").exists() else None      # drafts next to the skills are not installed for other people
+    for s in sorted(kit.glob("*/SKILL.md")) if kit.is_dir() else ():   # we do not install skills from the project itself (update)
         for d in (".claude/skills", ".agents/skills"):
             if (pr.root / d / s.parent.name).exists() and not any(x.startswith(f"{d}/{s.parent.name}/") for x in listed):
                 skipped.append(f"{d}/{s.parent.name}"); continue
             for f in sorted(s.parent.rglob("*")):
                 if f.is_file() and not {"__pycache__", "evals"} & set(f.parts) and (known is None or str(f.relative_to(kit.parent)) in known):
                     put(f"{d}/{s.parent.name}/{f.relative_to(s.parent)}", f.read_bytes())
-    for rel in [x for x in listed if "/skills/" in x and x not in seen] if kit.is_dir() else ():     # в новом наборе этого файла нет
+    for rel in [x for x in listed if "/skills/" in x and x not in seen] if kit.is_dir() else ():     # the new kit does not have this file
         p = pr.root / rel; h = listed.pop(rel)
         if p.is_file() and hashlib.sha256(p.read_bytes()).hexdigest() == h:
             drop(p, pr.root)
@@ -1512,23 +1515,22 @@ def install(pr):
     put(".github/workflows/df.yml", CI_YML.encode())
     save(pr.df / "installed.json", listed)
     if skipped:
-        print("Ваши файлы оставлены как есть: " + ", ".join(skipped))
+        print("Your files were left as they are: " + ", ".join(skipped))
 
 
 def cmd_init(a):
-    """init: поставить набор или закончить работу; init <тип> "название": начать работу с воротами"""
-    if a and (len(a) < 2 or a[0] not in TYPE_RU or a[0] == "light"):
-        raise Stop('так: df init, дальше обычные правки, или df init <тип> "название". Типы: ' + ", ".join(f"{k} ({v})" for k, v in TYPE_RU.items() if k != "light"))
+    """init: install the kit or finish the work; init <type> "title": start work with gates"""
+    if a and (len(a) < 2 or a[0] not in TYPES or a[0] == "light"):
+        raise Stop('usage: df init and then ordinary changes, or df init <type> "title". Types: ' + ", ".join(f"{k} ({v})" for k, v in TYPES.items() if k != "light"))
     top = git(Path.cwd(), "rev-parse", "--show-toplevel", ok=True)
     if not top:
-        raise Stop("здесь нет git. Сначала: git init")
+        raise Stop("there is no git here. First: git init")
     if not git(top, "rev-parse", "HEAD", ok=True):
-        raise Stop("в git ещё нет ни одного сохранения. Сначала: git commit --allow-empty -m начало")
+        raise Stop("git has no commits yet. First: git commit --allow-empty -m start")
     pr = Project(top, Path(top) / ".git")
     with pr.lock():
-        old = load(pr.df / "gates.json") and need(pr)
-        had = (pr.shared / "on").exists()
-        if had:                              # новая работа не прощает долг старой
+        old = load(pr.df / "gates.json") and need(pr); had = (pr.shared / "on").exists()
+        if had:                              # new work does not forgive the debt of the old one
             sync(pr, me())
         install(pr)
         if old:
@@ -1541,20 +1543,19 @@ def cmd_init(a):
                                     "adr0": {str(p.relative_to(pr.root)): sha(p.read_text(errors="replace")) for p in (pr.root / "docs/adr").glob("[0-9]*.md")}},
              "gates": {}, "runs": {}}
         pr.save_gates(g)
-        st = {} if not had else load(pr.state_file)
-        cur = scan(pr, {})
+        st = {} if not had else load(pr.state_file); cur = scan(pr, {})
         if not had:
             keep(pr, cur); st = {"debt": {}, "open": False, "hook_at": t}
         st["files"] = {**(st.get("files") or {}), **({f: v for f, v in cur.items() if not had or f in GUARDED})}
         old_files = dirty(pr); was = st.get("was") or {}; st["was"] = {f: v[:2] for f, v in cur.items() if f in old_files and f not in st["debt"] and (old or not had or not a or was.get(f) == v[:2])}
         st["open"] = not a; st["seen_flags"], st["near"] = [], []; st.pop("code_key", None)
-        st["authors"] = {} if old and "10" in old["gates"] else st.get("authors", {})      # кто писал непринятое, тот его автор и дальше
+        st["authors"] = {} if old and "10" in old["gates"] else st.get("authors", {})      # whoever wrote what was not accepted remains its author
         save(pr.state_file, st)
-    print(f"Работа начата: {TYPE_RU[a[0]]} «{g['work']['title']}». Код закрыт до ворот." if a else "Набор стоит. Обычную правку делайте сразу, ворота нужны новому проекту, переносу данных и выкладке. Скажите агенту «фабрика», и он расскажет, что дальше.\nInstalled. Say \"fabrika\" to your agent, and it will explain what to do next.")
+    print(f"Work started: {TYPES[a[0]]} “{g['work']['title']}”. The code is closed until the gates are passed." if a else "The kit is installed. Make ordinary changes right away; gates are for a new project, a data migration and a release. Say \"fabrika\" to your agent, and it will explain what to do next.")
     if a and PLAN[a[0]][0] == "F":
-        print("Полный путь ждёт человека: от трёх его ответов, написанных в этой сессии самим. Пересказ другого агента не считается никогда. Человека здесь нет: ждите его.")
+        print("The full path waits for the human: three or more answers written by them in this session. What another agent passes on never counts. There is no human here: wait for them.")
     if not had:
-        print("Codex: один раз открой /hooks и подтверди хуки проекта, без этого он их не запустит. Claude Code: перезапусти сессию.\nCodex: open /hooks once and approve the project hooks. Claude Code: restart the session.\nСохрани набор в git: git add .df .claude .codex .agents .github && git commit")
+        print("Codex: open /hooks once and approve the project hooks, otherwise it will not run them. Claude Code: restart the session.\nSave the kit in git: git add .df .claude .codex .agents .github && git commit")
     if a:
         cmd_next([])
 
@@ -1572,79 +1573,79 @@ def archive_trail(pr, work):
 
 def debt_text(pr, files, where=False):
     go = f"cd {shlex.quote(str(pr.root))} && " if where else ""
-    return ("Код изменён при закрытых воротах: " + ", ".join(sorted(files)[:8]) + (f" и ещё {len(files) - 8}" if len(files) > 8 else "")
-            + f". Сделай: {go}{pr.cmd} undo (вернёт как было, твоё сложит в {pr.shared}/undo), потом пройди ворота: {pr.cmd} next. "
-              "До этого новый код, коммит с этим кодом и push закрыты; читать, писать тексты и запускать команды можно.")
+    return ("Code changed while the gates were closed: " + ", ".join(sorted(files)[:8]) + (f" and {len(files) - 8} more" if len(files) > 8 else "")
+            + f". Do this: {go}{pr.cmd} undo (it restores the files and keeps your version in {pr.shared}/undo), then go through the gates: {pr.cmd} next. "
+              "Until then new code, a commit with this code and push are closed; reading, writing texts and running commands is fine.")
 
 
 def mine(st, who):
     return {f for f, w in st["debt"].items() if w == who}
 
 
-ICON = {"passed": "пройдены", "skipped": "пропущены", "na": "не касается", "closed": "закрыты", "stale": "закрыты снова"}
+ICON = {"passed": "passed", "skipped": "skipped", "na": "does not apply", "closed": "closed", "stale": "closed again"}
 
 
 def cmd_status(a):
-    """status: таблица ворот"""
+    """status: the table of gates"""
     pr = here(); g, st = current(pr); w = g["work"]
     if lock_alive(st):
         print(lock_alive(st))
-    print(f"{TYPE_RU[w['type']]}: «{w['title']}»")
+    print(TYPES[w['type']] + (f": “{w['title']}”" if w["title"] else ""))
     t = work_traits(pr, g, st["traits"])
-    print("Признаки: " + (", ".join(TRAITS[x][1] for x in sorted(t)) or "нет"))
+    print("Traits: " + (", ".join(TRAITS[x][1] for x in sorted(t)) or "none"))
     for n, name in GATES.items():
         s, why = gate_state(pr, g, n, st["traits"])
         print(f"  {n:2} {name:24} {ICON[s]}" + (f": {why}" if why else ""))
-    print("Код: " + ("открыт" if st["now"] else "закрыт") + (". ДОЛГ: " + ", ".join(f"{f} ({w})" for f, w in sorted(st["debt"].items())[:8]) if st["debt"] else ""))
+    print("Code: " + ("open" if st["now"] else "closed") + (". DEBT: " + ", ".join(f"{f} ({w})" for f, w in sorted(st["debt"].items())[:8]) if st["debt"] else ""))
 
 
 def cmd_next(a):
-    """next: что делать дальше и что вам написали другие агенты"""
+    """next: what to do next and what other agents wrote to you"""
     pr = here(); g, st = current(pr); who = me()
     print(lock_alive(st) or env_line())
     box = inbox(pr, who)
     for x in box:
-        print(f"Запись {x['n']} от {x['by']} ({x['task']}): {x['text']}" + (f" [доказательство: {x['proof']}]" if x.get("proof") else "")
-              + (f"  НУЖЕН ОТВЕТ: .df/df note --answer {x['n']} \"...\"" if x.get("reply") else ""))
+        print(f"Note {x['n']} from {x['by']} ({x['task']}): {x['text']}" + (f" [proof: {x['proof']}]" if x.get("proof") else "")
+              + (f"   NEEDS AN ANSWER: .df/df note --answer {x['n']} \"...\"" if x.get("reply") else ""))
     if box:
         with pr.lock():
             s = load(pr.shared / "seen.json") or {}; s[who] = max(x["n"] for x in box); save(pr.shared / "seen.json", s)
     if mine(st, who):
         print(debt_text(pr, mine(st, who)))
     elif st["debt"]:
-        print("Чужой долг, вам не мешает: " + ", ".join(f"{f} ({w})" for f, w in sorted(st["debt"].items())[:8]))
+        print("Someone else's debt, it does not stop you: " + ", ".join(f"{f} ({w})" for f, w in sorted(st["debt"].items())[:8]))
     rel = load(pr.shared / "release.json") or {}
     if rel and not rel.get("watched") and time.time() > rel["t"] + 20 * 3600:
-        print(f"Пора посмотреть на выпуск {rel['version']} от {rel['at'][:16]}: .df/df run watch -- <команда с цифрами>")
+        print(f"Time to look at the release {rel['version']} of {rel['at'][:16]}: .df/df run watch -- <command that prints the numbers>")
     n = first_closed(pr, g, st["traits"], 12)
     if g["work"]["type"] == "light":
-        print("Обычная правка: код открыт, пишите вместе с тестом. " + " ".join(LIGHT[t] for t in sorted(light_news(st)))); return
+        print("An ordinary change: the code is open, write it together with a test. " + " ".join(LIGHT[t] for t in sorted(light_news(st)))); return
     if not n:
-        print("Все ворота пройдены. Ускорить, удешевить или отполировать готовое: скилл hunt. Следующая работа: .df/df init"); return
+        print("All gates are passed. To make the finished thing faster, cheaper or more polished: the hunt skill. Next work: .df/df init"); return
     if n > 8:
-        print("Код открыт, пишите.")
+        print("The code is open, write.")
     m = mode(pr, g, n, st["traits"])
-    print(f"Дальше ворота {n}, {GATES[n]}: {gate_state(pr, g, n, st['traits'])[1]}.\nКороткий путь: {how(m, n)}.\nФормат: скилл df-router, references/gates.md, раздел {n}. Потом: .df/df check")
+    print(f"Next is gate {n}, {GATES[n]}: {gate_state(pr, g, n, st['traits'])[1]}.\nThe short way: {how(m, n)}.\nFormat: the df-router skill, references/gates.md, section {n}. Then: .df/df check")
 
 
 def cmd_check(a):
-    """check [номер]: проверить ворота и открыть, если всё на месте; без номера: все по порядку, пока не упрёмся"""
+    """check [number]: check a gate and open it if everything is there; without a number: all of them in order until something is missing"""
     if a and (not a[0].isdigit() or int(a[0]) not in CHECKS):
-        raise Stop(f"так: df check или df check <1..{max(CHECKS)}>")
+        raise Stop(f"usage: df check or df check <1..{max(CHECKS)}>")
     pr = here(); g, st = current(pr)
     if lock_alive(st):
         raise Stop(lock_alive(st))
     if g["work"]["type"] == "light" and a != ["10"]:
-        raise Stop("у обычной правки ворот нет, есть приёмка важного кода: .df/df check 10")
+        raise Stop("an ordinary change has no gates, only a review of critical code: .df/df check 10")
     n = int(a[0]) if a else first_closed(pr, g, st["traits"]) or 0
     if not n:
-        print("Ворота до кода пройдены, код открыт.")
+        print("The gates before the code are passed, the code is open.")
     while n:
         st = pass_gate(pr, n); g = need(pr); n = 0 if a else first_closed(pr, g, st["traits"]) or 0
 
 
 def fail(pr, n):
-    """Проверка не прошла: прежняя отметка «пройдены» больше не правда."""
+    """The check failed: the earlier “passed” mark is no longer true."""
     with pr.lock():
         g = need(pr)
         if g["gates"].get(str(n), {}).get("status") == "passed":
@@ -1652,168 +1653,168 @@ def fail(pr, n):
 
 
 def unanswered(pr, g):
-    return [f"вопрос без ответа, запись {x['n']}: {x['text'][:80]}" for x in open_questions(pr, g["work"]["id"])]
+    return [f"a question without an answer, note {x['n']}: {x['text'][:80]}" for x in open_questions(pr, g["work"]["id"])]
 
 
 def pass_gate(pr, n):
     g = need(pr); w = g["work"]; since = origin(pr, w["type"], w["base"])
-    if w["type"] == "feature" and since != w["base"]:       # DEPLOY.md появился уже после начала работы
+    if w["type"] == "feature" and since != w["base"]:       # DEPLOY.md appeared after the work had started
         w["base"] = since; pr.save_gates(g)
     g, st = current(pr); m = mode(pr, g, n, st["traits"])
     if m == "N":
-        print(f"Ворота {n} не касаются этой работы."); return st
+        print(f"Gate {n} does not apply to this work."); return st
     prev = first_closed(pr, g, st["traits"], n - 1)
-    e = [f"сначала ворота {prev}, {GATES[prev]}"] if prev else []
+    e = [f"pass gate {prev}, {GATES[prev]}, first"] if prev else []
     e += unanswered(pr, g)
     if not e:
         e, files = CHECKS[n](pr, g, m, False); was = g
         e and fail(pr, n)
     if e:
-        raise Stop(f"Ворота {n}, {GATES[n]}, закрыты:\n" + "\n".join("  - " + x for x in dict.fromkeys(e)) + f"\nФормат: скилл df-router, references/gates.md, раздел {n}.")
+        raise Stop(f"Gate {n}, {GATES[n]}, closed:\n" + "\n".join("  - " + x for x in dict.fromkeys(e)) + f"\nFormat: the df-router skill, references/gates.md, section {n}.")
     with pr.lock():
         g = need(pr)
-        old = g["gates"].get(str(n), {}); old = old if old.get("status") == "passed" and old.get("code") == st["traits"][-1] else {}      # тот же код: время приёмки прежнее
+        old = g["gates"].get(str(n), {}); old = old if old.get("status") == "passed" and old.get("code") == st["traits"][-1] else {}      # the same code: the time of the review stays
         g["gates"][str(n)] = {"status": "passed", "mode": m, "at": old.get("at", now()), "t": old.get("t", time.time()), "by": me(), "files": {f: sha(pr.text(f)) for f in files},
                               "traits": sorted(work_traits(pr, g, st["traits"])), "code": st["traits"][-1], **was.get("accepted", {})}
         pr.save_gates(g); st = sync(pr, me())
     weak = g["gates"][str(n)].get("weak")
-    print(f"Ворота {n}, {GATES[n]}: пройдены." + (" Приёмка слабая: принимала та же программа или автор неизвестен." if weak else "") + (("" if n > 8 else " Код открыт со следующей команды.") if st["now"] else f" Код ещё закрыт, дальше ворота {first_closed(pr, g, st['traits'])}."))
+    print(f"Gate {n}, {GATES[n]}: passed." + (" The review is weak: the same program accepted it or the author is unknown." if weak else "") + (("" if n > 8 else " The code is open from the next command.") if st["now"] else f" The code is still closed, next is gate {first_closed(pr, g, st['traits'])}."))
     return st
 
 
 def cmd_skip(a):
-    """skip <номер> "слова человека": пропустить ворота, если человек написал «пропустить ворота N»"""
+    """skip <number> "the human's words": skip a gate if the human wrote “skip gate N” («пропустить ворота N»)"""
     if len(a) < 2 or not a[0].isdigit() or int(a[0]) not in GATES:
-        raise Stop('так: df skip <номер> "дословные слова человека"')
+        raise Stop('usage: df skip <number> "the exact words of the human"')
     pr = here(); n, quote = int(a[0]), " ".join(a[1:]); g, st = current(pr)
     if lock_alive(st):
         raise Stop(lock_alive(st))
     if n in (4, 11):
-        raise Stop("ворота выкладки пропустить нельзя")
+        raise Stop("the release gate cannot be skipped")
     crit = work_traits(pr, g, st["traits"]) & CRITICAL
     if crit:
-        raise Stop("в работе есть " + ", ".join(TRAITS[t][1] for t in sorted(crit)) + ": такие ворота пропустить нельзя никому")
-    w = said(pr, g, quote, lambda t: clear(t, rf"(?:разрешаю |можешь |можно |you can )?(?:пропуст(?:и|ить|им|ите)|пропускаем|пропускай(?:те)?|skip) (?:(?:ворота|gates?) (?:\d+ (?:и|and) )*{n}(?: (?:и|and) \d+)*|(?:ворота |the )?{re.escape(GATES[n].split(',')[0])})"), f"пропустить ворота {n}")
+        raise Stop("the work has " + ", ".join(TRAITS[t][1] for t in sorted(crit)) + ": nobody can skip such gates")
+    w = said(pr, g, quote, lambda t: clear(t, rf"(?:разрешаю |можешь |можно |you can )?(?:пропуст(?:и|ить|им|ите)|пропускаем|пропускай(?:те)?|skip) (?:(?:ворота|gates?) (?:\d+ (?:и|and) )*{n}(?: (?:и|and) \d+)*|(?:ворота |the )?(?:{re.escape(GATES[n].split(',')[0])}|{re.escape(RU.get(GATES[n].split(',')[0], GATES[n]))}))"), f"skip gate {n}")
     with pr.lock():
         g = need(pr)
         g["gates"][str(n)] = {"status": "skipped", "quote": quote, "word": w["n"], "at": now(), "by": me(), "files": {f: sha(pr.text(f)) for f in code_changes(pr, g["work"]["base"])}}
-        pr.save_gates(g); append(pr.df / "skips.log", f"{now()}\tработа {g['work']['id']}\tворота {n}\t«{quote}»\tслово {w['n']} от {w['at']}\tзаписал {me()}"); sync(pr, me())
-    print(f"Ворота {n} пропущены по слову человека от {w['at']}. Записано в .df/skips.log.")
+        pr.save_gates(g); append(pr.df / "skips.log", f"{now()}\twork {g['work']['id']}\tgate {n}\t“{quote}”\tword {w['n']} of {w['at']}\trecorded by {me()}"); sync(pr, me())
+    print(f"Gate {n} skipped on the human's word of {w['at']}. Recorded in .df/skips.log.")
 
 
 def said(pr, g, quote, yes, ask):
-    """Последнее, что человек написал здесь, это разрешение. Написал после него хоть что-то ещё: спрашиваем снова, смысл не угадываем."""
+    """The last thing the human wrote here is the permission. If they wrote anything after it, we ask again and do not guess."""
     ws = [w for w in jsonl(pr.human) if w["t"] >= g["work"]["t"] and w.get("wt") == pr.state_file.name]; w = next((w for w in reversed(ws) if norm(quote) and norm(quote) in norm(w["text"])), None)
-    bad = ("человек этого не писал с начала работы" if not w else f"слово {w['n']}: в этих словах нет разрешения" if not yes(w["text"].lower()) else
-           f"позже человек написал другое, слово {ws[-1]['n']}" if w is not ws[-1] else verify_word(w))
+    bad = ("the human has not written this since the work started" if not w else f"word {w['n']}: these words give no permission" if not yes(w["text"].lower()) else
+           f"the human wrote something else later, word {ws[-1]['n']}" if w is not ws[-1] else verify_word(w))
     if bad:
-        raise Stop(f"{bad}. Скажи человеку, что изменится, и попроси написать самому: {ask}")
+        raise Stop(f"{bad}. Tell the human what will change and ask them to write it themselves: {ask}")
     return w
 
 
 SHIP = re.compile(r"(?:(?:да|ок|окей|ага|ну|и|я|вс[её]|хорошо|отлично|супер|давай|давайте|теперь|сейчас|сразу|смело|тогда|пожалуйста|принято)\s+)*"
-                  r"(?:вы(?:кладывай|катывай|пускай)(?:те)?|вы(?:ложи|кати|пусти)(?:те)?|(?:о?публикуй|(?:за)?деплой)(?:те)?|выкладываем|выпускаем|публикуем|(?:(?:you can|go ahead and|please|yes|ok|okay|now|let['’]?s) )*(?:ship|deploy|release|publish) (?:it|this|now|to production|the (?:new )?(?:version|app|site|release))|(?:you can|go ahead and|please|yes|ok|okay|let['’]?s) (?:ship|deploy|release|publish)"
+                  r"(?:вы(?:кладывай|катывай|пускай)(?:те)?|вы(?:ложи|кати|пусти)(?:те)?|(?:о?публикуй|(?:за)?деплой)(?:те)?|выкладываем|выпускаем|публикуем|(?:(?:you can|go ahead and|please|yes|ok|okay|now|let['’]?s) )*(?:ship|deploy|release|publish) (?:it|this|now|to production|(?:the|this) (?:new )?(?:version|app|site|release))|(?:you can|go ahead and|please|yes|ok|okay|let['’]?s) (?:ship|deploy|release|publish)"
                   r"|(?:можно|можешь|можете|разрешаю)\s+(?:вы(?:кладывать|ложить|катывать|катить|пускать|пустить)|о?публиковать|(?:за)?деплоить|выкладку|выпуск|публикацию))"
                   r"(?:\s+(?:это|эту|её|ее|его|версию|новую|выпуск|приложение|сайт|сервис|изменения|правку|в|на|прод|продакшен|продакшн|сервер|сейчас|сразу|уже|пожалуйста|now|please|to|production))*")
 GONE = re.compile(r"\s*(?:(?:да|ок|ну|yes|ok|okay|please|пожалуйста),?\s+)*(?:(?:удали|убери|снеси)(?:те)?|uninstall|remove|delete)(?:\s+(?:набор|эту?|пожалуйста|весь|всю|the|this|please))*\s+(?:df|фабрику|fabrika)(?:\s+(?:из|from)\s+(?:\w+\s+)?(?:проекта|project|репозитория|repo(?:sitory)?))?(?:,?\s*(?:please|thanks|thank you|пожалуйста|спасибо))*[\s.!]*", re.I)
-SHIP_NO = re.compile(r"\bне\s+(?:вы|надо|нужно|сейчас|стоит|о?публик|деплой)|\b(?:стоп|рано|нельзя|если|когда|после|завтра|потом|позже|через|if|when|after|wait|stop|cancel|later|tomorrow)\b|подожд|\bпогод(?:и|ите)\b|\bотмен(?:а|и|ите|яю|ить)\b|передума|запрещ|" + NOT)
+SHIP_NO = re.compile(r"\bне\s+(?:вы|надо|нужно|сейчас|стоит|о?публик|деплой)|\b(?:стоп|рано|нельзя|если|когда|после|завтра|потом|позже|через|if|when|after|unless|hold (?:off|on)|wait|stop|cancel|later|tomorrow)\b|подожд|\bпогод(?:и|ите)\b|\bотмен(?:а|и|ите|яю|ить)\b|передума|запрещ|" + NOT)
 
 
 def clear(t, ask):
-    """Человек сказал ровно это отдельной фразой, а в остальном нет ни вопроса, ни «не», ни «если», ни «но»."""
+    """The human said exactly this as a separate phrase, and the rest has no question, no “not”, no “if”, no “but”."""
     c = [x.strip() for x in re.split(r"[.,;!\n]", t.lower()) if x.strip()]; hit = [x for x in c if re.fullmatch(rf"(?:(?:да|ок|ну|хорошо|давай|yes|ok|okay|please|пожалуйста) )*{ask}(?: пожалуйста| please)?", x)]
     return bool(hit) and "?" not in t and not re.search(r"\bн[ео]\b|\bнет\b|\b(?:but|no|keep|undo)\b|\bоставь|\bверни|" + SHIP_NO.pattern, "\n".join(x for x in c if x not in hit))
 
 
 def ship_yes(t):
-    """Реплика кончается ясной командой, и ничего лишнего в ней нет: ни «не», ни «если», ни «завтра». После двоеточия это уже чужие слова."""
+    """The message ends with a clear command and holds nothing that contradicts it: no “not”, no “if”, no “tomorrow”. What follows a colon is someone else's words."""
     c = [x.strip() for x in re.split(r"[.,;!\n]", t.lower()) if x.strip() not in ("", "пожалуйста", "спасибо", "please", "thanks")]
     return bool(c and SHIP.fullmatch(c[-1]) and not SHIP_NO.search(t.lower()))
 
 
 def cmd_ship(a):
-    """ship "слова человека": выложить принятое, сверить версию, при неудаче откатить; ship back: откатить"""
+    """ship "the human's words": release what was accepted, compare the version, roll back on failure; ship back: roll back"""
     pr = here(); g, st = current(pr); d = deploy_map(pr); last = load(pr.shared / "release.json") or {}
     if not d:
-        raise Stop("выкладывать нечего: в DEPLOY.md kind: none или файла нет")
+        raise Stop("nothing to release: DEPLOY.md says kind: none or is missing")
     def back(why, old, gone):
         os.environ["DF_VERSION"] = old; r = record_run(pr, "undeploy", d["rollback_command"])[0]
-        bad = f"код {r['exit']}" if r["exit"] else probe(pr, d["health_url"], [d["health_expect"], old], gone=gone if gone != old else "")
+        bad = f"code {r['exit']}" if r["exit"] else probe(pr, d["health_url"], [d["health_expect"], old], gone=gone if gone != old else "")
         with pr.lock():
-            g = need(pr); g["gates"].pop("11", None); g.pop("release", None); pr.save_gates(g); append(pr.df / "11-release.md", f"\n{now()} откат: {why}. " + (f"Не удался: {bad}" if bad else f"Отвечает прежняя версия {old}"))
+            g = need(pr); g["gates"].pop("11", None); g.pop("release", None); pr.save_gates(g); append(pr.df / "11-release.md", f"\n{now()} rollback: {why}. " + (f"Failed: {bad}" if bad else f"The previous version answers: {old}"))
             if a == ["back"] and not bad:
                 save(pr.shared / "release.json", {**last, "version": old, "prev": "", "back": True, "watched": time.time() + 1e9})
         if bad:
-            raise Stop(f"{why}. ОТКАТ НЕ УДАЛСЯ, зовите человека: {bad}, вывод в {r['log']}")
-        return f"{why}. Откат сделан, прежняя версия {old or '(до первого выпуска)'} отвечает."
+            raise Stop(f"{why}. THE ROLLBACK FAILED, call the human: {bad}, output in {r['log']}")
+        return f"{why}. Rolled back, the previous version {old or '(before the first release)'} answers."
     if g["work"]["type"] == "light" and a != ["back"]:
-        raise Stop('выкладка идёт с приёмкой. Начни: .df/df init feature "что выпускаем"')
+        raise Stop('a release comes with a review. Start: .df/df init feature "what we release"')
     if a == ["back"]:
         if not last or last.get("back"):
-            raise Stop("откатывать нечего: " + ("последний выпуск уже откачен" if last else "выпусков ещё не было"))
-        print(back("Откатили по просьбе", last["prev"], last["version"])); return
+            raise Stop("nothing to roll back: " + ("the last release was already rolled back" if last else "there were no releases yet"))
+        print(back("Rolled back on request", last["prev"], last["version"])); return
     def ready():
-        g, st = current(pr); n = first_closed(pr, g, st["traits"], 10); e = [f"сначала ворота {n}, {GATES[n]}: выкладку не пропускает никто"] if n else threshold(pr) + unanswered(pr, g)
-        e += ["есть несохранённый код: сначала git commit"] * any(is_code(f, pr.root) for f in dirty(pr) - (loose(pr) & set(names(pr, "ls-files", "-oz", "--exclude-per-directory=.gitignore"))))
+        g, st = current(pr); n = first_closed(pr, g, st["traits"], 10); e = [f"pass gate {n}, {GATES[n]}, first: nobody skips a release"] if n else threshold(pr) + unanswered(pr, g)
+        e += ["there is unsaved code: git commit first"] * any(is_code(f, pr.root) for f in dirty(pr) - (loose(pr) & set(names(pr, "ls-files", "-oz", "--exclude-per-directory=.gitignore"))))
         if e:
-            raise Stop("до выкладки решите:\n  - " + "\n  - ".join(e))
-        w = said(pr, g, " ".join(a), ship_yes, "выкладывай"); ten = g["gates"].get("10", {})
-        # своё время кода: приёмка, без неё ворота 9, пропустили и их, тогда последний коммит
+            raise Stop("before the release settle this:\n  - " + "\n  - ".join(e))
+        w = said(pr, g, " ".join(a), ship_yes, "ship it («выкладывай»)"); ten = g["gates"].get("10", {})
+        # the code's own time: the review, without it gate 9, and if both were skipped, the last commit
         seen = next((v["t"] for v in (ten, g["gates"].get("9", {})) if "t" in v), 0) or int(git(pr.root, "log", "-1", "--format=%ct")) + 1
         if seen >= w["t"]:
-            raise Stop(f"слово {w['n']} сказано до приёмки этого кода или его последней правки. Покажи человеку, что выкладываешь, и попроси написать ещё раз: выкладывай")
+            raise Stop(f"word {w['n']} was said before this code was accepted or last edited. Show the human what you are releasing and ask them to write again: ship it («выкладывай»)")
         return w
     ready()
-    for n in range(1, 11):                     # записи «пройдены» не верим: гоняем заново на том, что лежит сейчас. Модель зависит только от своих файлов
+    for n in range(1, 11):                     # we do not trust “passed” records: we run the checks again on what lies here now. The model depends only on its own files
         g = need(pr); e = CHECKS[n](pr, g, mode(pr, g, n, st["traits"]), "ship")[0] if n != 3 and g["gates"].get(str(n), {}).get("status") == "passed" else []
         if e:
-            fail(pr, n); raise Stop(f"не выкладываю, ворота {n}, {GATES[n]}:\n  - " + "\n  - ".join(e))
-    w = ready()                                # пока шла проверка, человек мог передумать, а код измениться
+            fail(pr, n); raise Stop(f"not releasing, gate {n}, {GATES[n]}:\n  - " + "\n  - ".join(e))
+    w = ready()                                # while the check was running the human could have changed their mind, and the code could have changed
     ver = os.environ["DF_VERSION"] = git(pr.root, "rev-parse", "--short=10", "HEAD"); r = record_run(pr, "deploy", d["deploy_command"])[0]
-    bad = f"команда выкладки упала, код {r['exit']}, вывод в {r['log']}" if r["exit"] else probe(pr, d["health_url"], [d["health_expect"], ver], gone=last["version"] if last.get("version") != ver and last else "")
+    bad = f"the deploy command failed, code {r['exit']}, output in {r['log']}" if r["exit"] else probe(pr, d["health_url"], [d["health_expect"], ver], gone=last["version"] if last.get("version") != ver and last else "")
     if bad:
-        raise Stop(back(f"версия {ver} не вышла: {bad}", last.get("version", ""), ver))
-    ten = g["gates"].get("10", {}); note = f"Приёмки не было, её пропустил человек: «{ten['quote']}».\n" if ten.get("status") == "skipped" else ""
-    (pr.df / "11-release.md").write_text(f"# Выпуск {ver}\n\n{note}{now()} выложено по слову человека: «{w['text'][:200]}» (слово {w['n']}).\nКоманда: `{d['deploy_command']}`\nПроверка: {d['health_url']} отвечает, версия {ver} совпала.\n"
-                                         f"Прежняя версия: {last.get('version') or 'не было'}\nОткат: `.df/df ship back`, он запускает `{d['rollback_command']}`\n")
+        raise Stop(back(f"version {ver} did not come up: {bad}", last.get("version", ""), ver))
+    ten = g["gates"].get("10", {}); note = f"There was no review, the human skipped it: “{ten['quote']}”.\n" if ten.get("status") == "skipped" else ""
+    (pr.df / "11-release.md").write_text(f"# Release {ver}\n\n{note}{now()} released on the human's word: “{w['text'][:200]}” (word {w['n']}).\nCommand: `{d['deploy_command']}`\nCheck: {d['health_url']} answers, version {ver} matches.\n"
+                                         f"Previous version: {last.get('version') or 'none'}\nRollback: `.df/df ship back`, it runs `{d['rollback_command']}`\n")
     with pr.lock():
         save(pr.shared / "release.json", {"version": ver, "prev": last.get("prev" if last.get("version") == ver else "version", ""), "t": time.time(), "at": now()}); g = need(pr); g["release"] = {"version": ver, "at": now()}; pr.save_gates(g)
-    pass_gate(pr, 11); print(f"{note}Версия {ver} отвечает. Через сутки: .df/df run watch -- <команда с цифрами>, потом .df/df check 12. Откатить: .df/df ship back")
+    pass_gate(pr, 11); print(f"{note}Version {ver} answers. A day later: .df/df run watch -- <command that prints the numbers>, then .df/df check 12. To roll back: .df/df ship back")
 
 
 def cmd_accept(a):
-    """accept "слова человека": признать изменения правками человека («это мои правки») или находку не ключом («это не секрет»)"""
+    """accept "the human's words": take changes as the human's own edits (“my edits”) or a finding as not a key (“not a secret”)"""
     pr = here(); quote = " ".join(a); g, st = current(pr)
-    said(pr, g, quote, lambda t: clear(t, r"(?:(?:это|они|она|all|these|those|this|that|it|they)(?: is| are|['’]s|['’]re)? )?" + (r"(?:не секрет|не ключ|not a (?:secret|key))" if re.search(r"не секрет|not a secret", quote, re.I) else r"(?:вс[её] )?(?:мои|моя|my)(?: own)? (?:правк[иа]|изменени[ея]|edits?|changes?)")), "«это мои правки» или «это не секрет». Либо сделай .df/df undo")
+    said(pr, g, quote, lambda t: clear(t, r"(?:(?:это|они|она|all|these|those|this|that|it|they)(?: is| are|['’]s|['’]re)? )?" + (r"(?:не секрет|не ключ|not a (?:secret|key))" if re.search(r"не секрет|not a secret", quote, re.I) else r"(?:вс[её] )?(?:мои|моя|my)(?: own)? (?:правк[иа]|изменени[ея]|edits?|changes?)")), "“my edits” («это мои правки») or “not a secret” («это не секрет»). Or run .df/df undo")
     if re.search(r"не секрет|not a secret", quote, re.I):
-        save(pr.shared / "not_secret.json", (load(pr.shared / "not_secret.json") or []) + [q["id"] for q in st["flags"] if q["kind"] == "секрет"])
-        print("Записано: это не ключ."); return
+        save(pr.shared / "not_secret.json", (load(pr.shared / "not_secret.json") or []) + [q["id"] for q in st["flags"] if q["kind"] == "secret"])
+        print("Recorded: this is not a key."); return
     with pr.lock():
         s = load(pr.state_file); cur = scan(pr, {}); keep(pr, st["debt"])
         for f in st["debt"]:
             s["files"].pop(f, None)
             if f in cur:
                 s["files"][f] = cur[f]; s.setdefault("memo", {}).setdefault(f, {})[cur[f][2]] = "ok"
-        s["debt"] = {}; save(pr.state_file, s); pr.log("приняты правки человека: " + ", ".join(st["debt"])); sync(pr, me())
-    print("Принято как правки человека: " + ", ".join(st["debt"]))
+        s["debt"] = {}; save(pr.state_file, s); pr.log("accepted as the human's edits: " + ", ".join(st["debt"])); sync(pr, me())
+    print("Accepted as the human's edits: " + ", ".join(st["debt"]))
 
 
 def cmd_undo(a):
-    """undo [файлы]: вернуть код, который эта сессия изменила при закрытых воротах; чужое только по имени"""
+    """undo [files]: bring back the code this session changed while the gates were closed; someone else's only by name"""
     pr = here(); who = me()
     with pr.lock():
         if not pr.gates() and git(pr.root, "ls-files", ".df/gates.json", ok=True):
             g = load(pr.shadow)
             if not g or g.get("seal") != seal(g):
-                raise Stop("запасной записи о воротах нет: git checkout -- .df")
-            save(pr.df / "gates.json", g); print("Вернул .df/gates.json")
+                raise Stop("there is no spare record of the gates: git checkout -- .df")
+            save(pr.df / "gates.json", g); print("Brought back .df/gates.json")
         heal(pr); st = sync(pr, who)
         todo = sorted(f for f, w in st["debt"].items() if (f in a if a else w == who or not in_agent()))
         if not todo:
             other = ", ".join(f"{f} ({w})" for f, w in sorted(st["debt"].items()))
-            print("Откатывать нечего." + (f" Есть чужой долг: {other}. Если уверены, что это не правка человека: {pr.cmd} undo <файл>" if other else "")); return
+            print("Nothing to undo." + (f" There is someone else's debt: {other}. If you are sure it is not the human's edit: {pr.cmd} undo <file>" if other else "")); return
         old = {}
-        for f in todo:                         # сначала убеждаемся, что есть что вернуть
+        for f in todo:                         # first make sure there is something to bring back
             was = st["files"].get(f)
             old[f] = (git(pr.root, "cat-file", "blob", was[2], raw=True), was[3], was[4] if len(was) > 4 else was[3] & 0o777) if was else None
         box = pr.shared / "undo" / datetime.datetime.now().strftime("%y%m%d-%H%M%S-%f"); box.mkdir(parents=True)
@@ -1830,32 +1831,32 @@ def cmd_undo(a):
                     p.write_bytes(data); p.chmod(bits)
             staged = git(pr.root, "ls-files", "-s", "--", f.rstrip("/"), ok=True).split()
             if old[f] and f not in st.get("gone", []) if not staged else staged[0] == "160000" or f in cur and staged[1] == cur[f][2]:
-                git(pr.root, "reset", "-q", "--", f.rstrip("/"), ok=True)   # откатываем и подготовленное к коммиту, но только своё
+                git(pr.root, "reset", "-q", "--", f.rstrip("/"), ok=True)   # we also undo what was staged, but only our own
         st = sync(pr, who)
-    print("Вернул: " + ", ".join(todo) + f"\nТвои версии: {box}")
+    print("Brought back: " + ", ".join(todo) + f"\nYour versions: {box}")
     left = [f for f in todo if f in st["debt"]]
     if left:
-        raise Stop("осталось: " + ", ".join(left))
+        raise Stop("still left: " + ", ".join(left))
 
 
 def tidy(pr, s):
-    """Без путей этой машины: доказательства и gates.json лежат в git, их читают другие."""
+    """Without this machine's paths: the evidence and gates.json live in git, other people read them."""
     return re.sub(re.escape(str(Path.home())) + r"(?![\w.-])", "~", re.sub(re.escape(str(pr.root)) + r"(?![\w.-])", ".", s))
 
 
 def record_run(pr, label, cmd):
-    """Выполнить и сохранить вывод как доказательство."""
+    """Run and keep the output as evidence."""
     with pr.lock():
-        if heal_break(pr):                     # чужая поломка ещё идёт: вывод был бы о сломанном коде
-            raise Stop("идёт проверка поломкой, в файле сейчас сломанный код. Повтори через минуту")
+        if heal_break(pr):                     # someone else's break is still running: the output would be about broken code
+            raise Stop("a break is being checked, the file holds broken code right now. Repeat in a minute")
     work = need(pr)["work"]; t = time.time(); rc, out = execute(pr, cmd); log = f".df/evidence/{label}.log"; shown = tidy(pr, cmd)
     (pr.root / log).parent.mkdir(parents=True, exist_ok=True)
-    (pr.root / log).write_text(f"$ {shown}\n{tidy(pr, out)}\n[exit={rc} за {time.time() - t:.1f} с, {now()}]\n")
+    (pr.root / log).write_text(f"$ {shown}\n{tidy(pr, out)}\n[exit={rc} in {time.time() - t:.1f} s, {now()}]\n")
     with pr.lock():
         g = need(pr)
         if g["work"]["id"] != work["id"]:
-            raise Stop("пока команда шла, началась другая работа: вывод к ней не относится, запусти заново")
-        old = g.setdefault("runs", {}).get(label, {})   # red: эта же команда падала раньше, до правки
+            raise Stop("other work started while the command was running: the output does not belong to it, run it again")
+        old = g.setdefault("runs", {}).get(label, {})   # red: the same command failed earlier, before the edit
         r = g["runs"][label] = {"cmd": shown, "exit": rc, "at": now(), "log": log, "sha": sha(pr.text(log)), "code": files_key(pr, code_changes(pr, work["base"])),
                                 "red": rc not in (0, 126, 127) or bool(old.get("red") and old["cmd"] == shown)}
         pr.save_gates(g); rel = load(pr.shared / "release.json")
@@ -1865,171 +1866,171 @@ def record_run(pr, label, cmd):
 
 
 def cmd_run(a):
-    """run <метка> -- команда: выполнить и записать вывод как доказательство (repro, test, rollback, restore)"""
+    """run <label> -- command: run it and keep the output as evidence (repro, test, rollback, restore)"""
     if len(a) < 3 or a[1] != "--" or not re.fullmatch(r"[\w-]+", a[0]):
-        raise Stop("так: df run <метка> -- <команда>")
+        raise Stop("usage: df run <label> -- <command>")
     pr = here(); r, out = record_run(pr, a[0], a[2] if len(a) == 3 else shlex.join(a[2:]))
-    print(out[-4000:] + f"\n[exit={r['exit']}, записано в {r['log']}]")
+    print(out[-4000:] + f"\n[exit={r['exit']}, recorded in {r['log']}]")
 
 
 def cmd_mutant(a):
-    """mutant <правило> <файл> "найти" "заменить" -- <команда>: сломать одно место и убедиться, что проверка краснеет; без слов: повторить прежние"""
+    """mutant <rule> <file> "find" "replace" -- <command>: break one place and make sure the check turns red; without words: repeat the earlier ones"""
     if not a:
         pr = here(); ms = current(pr)[0].get("mutants", []); ok = [m for m in ms if pr.text(m["file"]).count(m["find"]) == 1]
         for m in ms:
-            m in ok or print(f"{m['rule']}: места «{m['find'][:60]}» в {m['file']} больше нет, пропускаю")
+            m in ok or print(f"{m['rule']}: the place “{m['find'][:60]}” in {m['file']} is gone, skipping it")
         return max([cmd_mutant([m["rule"], m["file"], m["find"], m["to"], "--", m["cmd"].replace("~/", f"{Path.home()}/")]) for m in ok] or [0])
     if len(a) < 6 or a[4] != "--":
-        raise Stop('так: df mutant П1 src/calc.py "n > 0" "n >= 0" -- pytest tests/test_calc.py')
+        raise Stop('usage: df mutant R1 src/calc.py "n > 0" "n >= 0" -- pytest tests/test_calc.py')
     pr = here(); current(pr); rule, f, old, new = a[:4]; cmd = a[5] if len(a) == 6 else shlex.join(a[5:]); text = pr.text(f)
     if text.count(old) != 1 or old == new:
-        raise Stop(f"{f}: «{old[:60]}» встречается {text.count(old)} раз, нужно ровно одно место и другой текст")
+        raise Stop(f"{f}: “{old[:60]}” occurs {text.count(old)} times; exactly one place and a different text are needed")
     bad = text.replace(old, new)
     if f.endswith(".py"):
         try:
             compile(bad, f, "exec")
         except SyntaxError as x:
-            raise Stop(f"после замены файл не читается ({x}): такая поломка ничего не доказывает")
+            raise Stop(f"after the replacement the file cannot be parsed ({x}): such a break proves nothing")
     rc, out = execute(pr, cmd)
     if rc:
-        raise Stop(f"проверка красная ещё до поломки (код {rc}):\n{out[-1500:]}")
+        raise Stop(f"the check is red even before the break (code {rc}):\n{out[-1500:]}")
     rc, out = with_break(pr, {f: bad.encode()}, cmd)
     if rc in (124, 126, 127):
-        raise Stop(f"проверка не отработала (код {rc}):\n{out[-1500:]}")
+        raise Stop(f"the check did not run (code {rc}):\n{out[-1500:]}")
     with pr.lock():
         g = need(pr); ms = g.setdefault("mutants", [])
         ms[:] = [m for m in ms if (m["rule"], m["file"], m["find"], m["to"]) != (rule, f, old, new)]
         ms.append({"rule": rule, "file": f, "find": old, "to": new, "cmd": tidy(pr, cmd), "caught": bool(rc), "sha": sha(text), "at": now()}); pr.save_gates(g)
-    print(f"Поломка {'поймана' if rc else 'НЕ ПОЙМАНА: проверка зелёная на сломанном коде, она это правило не держит'}. Файл {f} вернулся.")
+    print(f"Break {'caught' if rc else 'NOT CAUGHT: the check is green on broken code, it does not hold this rule'}. File {f} is back.")
     return 0 if rc else 1
 
 
 def cmd_flags(a):
-    """flags: красные флаги: где проверок стало меньше, они слабее, выключены или подменены"""
+    """flags: red flags: where checks became fewer, weaker, disabled or replaced"""
     g, st = current(here())
-    print("\n".join(f"{q['id']} {flag_text(q)}" for q in st["flags"] + survived(g)) or "Красных флагов нет.")
+    print("\n".join(f"{q['id']} {flag_text(q)}" for q in st["flags"] + survived(g)) or "No red flags.")
 
 
 def opts(a, names):
     try:
         o, rest = getopt.gnu_getopt(a, "", [k + "=" * v for k, v in names.items()])
     except getopt.GetoptError as x:
-        raise Stop(f"--{x.opt}: такого нет или не хватает значения")
+        raise Stop(f"--{x.opt}: there is no such option or its value is missing")
     return {k[2:]: v or True for k, v in o}, rest
 
 
 def cmd_note(a):
-    """note [--to кому] [--task задача] [--proof файл] [--reply] [--answer N] "что случилось": запись в след"""
+    """note [--to whom] [--task task] [--proof file] [--reply] [--answer N] "what happened": a note in the trail"""
     o, rest = opts(a, {"to": 1, "task": 1, "proof": 1, "reply": 0, "answer": 1}); text = " ".join(rest).strip()
     if not text:
-        raise Stop('так: df note --to <кому или задача> --task <задача> [--proof файл] [--reply] "что случилось"')
-    pr = here(); g = need(pr); to, task = o.get("to", "все"), o.get("task", "-")
+        raise Stop('usage: df note --to <whom or task> --task <task> [--proof file] [--reply] "what happened"')
+    pr = here(); g = need(pr); to, task = o.get("to", "all"), o.get("task", "-")
     ans = None
     if "answer" in o:
         q = next((x for x in open_questions(pr) if str(x["n"]) == o["answer"]), None)
         if not q:
-            raise Stop(f"записи {o['answer']} без ответа нет")
-        if q["by"] == me() and environment()[0] != "не узнал":
-            raise Stop("на свой вопрос отвечает другой")
+            raise Stop(f"there is no note {o['answer']} waiting for an answer")
+        if q["by"] == me() and environment()[0] != "unknown":
+            raise Stop("someone else answers your question")
         ans, to, task = q["n"], q["by"], q["task"]
     with pr.lock():
         n = post(pr, kind="note", work=q["work"] if ans else g["work"]["id"], to=to, task=task, text=text, proof=o.get("proof"), reply=bool(o.get("reply")), answer=ans)
-    print(f"Запись {n}. {env_line()}")
+    print(f"Note {n}. {env_line()}")
 
 
 def cmd_claim(a):
-    """claim <задача> [файлы...] [--ttl минут]: занять задачу и файлы на срок"""
+    """claim <task> [files...] [--ttl minutes]: take a task and files for a time"""
     o, rest = opts(a, {"ttl": 1})
     if not rest:
-        raise Stop("так: df claim <задача> [файлы...] [--ttl 60]")
+        raise Stop("usage: df claim <task> [files...] [--ttl 60]")
     pr = here(); g = need(pr); who = me(); ttl = float(o.get("ttl", 60)) * 60
     with pr.lock():
         c = load(pr.claims) or {}
         for t, x in live_claims(pr).items():
             if x["by"] != who and (t == rest[0] or any(covers(x["files"], f) or covers([f], y) for f in rest[1:] for y in x["files"])):
-                raise Stop(f"занято: {t}, {x['by']}, до {time.strftime('%H:%M:%S', time.localtime(x['until']))}")
+                raise Stop(f"taken: {t}, {x['by']}, until {time.strftime('%H:%M:%S', time.localtime(x['until']))}")
         old = c.get(rest[0])
         c[rest[0]] = {"by": who, "files": rest[1:] or (old or {}).get("files", []), "ttl": ttl, "until": time.time() + ttl}
         save(pr.claims, c)
-        n = post(pr, kind="claim", work=g["work"]["id"], task=rest[0], text=f"взял на {ttl / 60:g} мин" + (f", срок прежнего ({old['by']}) вышел" if old and old["by"] != who else ""))
-    print(f"Задача {rest[0]} ваша, запись {n}.")
+        n = post(pr, kind="claim", work=g["work"]["id"], task=rest[0], text=f"taken for {ttl / 60:g} min" + (f", the time of the previous owner ({old['by']}) ran out" if old and old["by"] != who else ""))
+    print(f"Task {rest[0]} is yours, note {n}.")
     for x in notes(pr):
         if x["task"] == rest[0]:
-            print(f"  запись {x['n']} от {x['by']}: {x['text']}" + (f" [{x['proof']}]" if x.get("proof") else ""))
+            print(f"   note {x['n']} from {x['by']}: {x['text']}" + (f" [{x['proof']}]" if x.get("proof") else ""))
 
 
 def cmd_release(a):
-    """release <задача>: отпустить"""
+    """release <task>: let it go"""
     pr = here(); g = need(pr); who = me()
     with pr.lock():
         c = load(pr.claims) or {}
         if not a or a[0] not in c or c[a[0]]["by"] != who:
-            raise Stop("это не ваша задача")
-        del c[a[0]]; save(pr.claims, c); post(pr, kind="release", work=g["work"]["id"], task=a[0], text="отпустил")
-    print("Отпущено.")
+            raise Stop("this is not your task")
+        del c[a[0]]; save(pr.claims, c); post(pr, kind="release", work=g["work"]["id"], task=a[0], text="released")
+    print("Released.")
 
 
 def cmd_say(a):
-    """say: человек сам пишет ответ или разрешение в терминале, если программа агента без хуков"""
+    """say: the human types an answer or a permission in the terminal when the agent's program has no hooks"""
     pr = here()
     if in_agent() or not sys.stdin.isatty():
-        raise Stop("это пишет человек сам, в своём терминале: .df/df say")
-    print(f"Записано, слово {record_word(pr, input('Ваши слова: '), {}, 'tty')}.")
+        raise Stop("the human writes this in person, in their own terminal: .df/df say")
+    print(f"Recorded, word {record_word(pr, input('Your words: '), {}, 'tty')}.")
 
 
 def cmd_words(a):
-    """words: последние сообщения человека с номерами"""
+    """words: the latest messages of the human with their numbers"""
     for w in jsonl(here().human)[-15:]:
         print(f"{w['n']:4} {w['at'][:16]} {w['text'][:160]!r}")
 
 
 def cmd_doctor(a):
-    """doctor: что стоит, чего не хватает"""
+    """doctor: what is installed and what is missing"""
     pr = here(); need(pr); ok = True
     def line(good, text, fix=""):
         nonlocal ok
-        ok &= bool(good); print(("  есть  " if good else "  НЕТ   ") + text + ("" if good or not fix else f". {fix}"))
+        ok &= bool(good); print(("  ok     " if good else "  NO     ") + text + ("" if good or not fix else f". {fix}"))
     line(sys.version_info >= (3, 9), "Python " + sys.version.split()[0])
-    bad = hooks_alive(pr); line(not bad, "хуки в файлах проекта" + (": " + ", ".join(bad) if bad else ""), "Верни: git checkout -- .claude .codex")
+    bad = hooks_alive(pr); line(not bad, "hooks in the project files" + (": " + ", ".join(bad) if bad else ""), "Bring them back: git checkout -- .claude .codex")
     seen = load(pr.shared / "alive.json") or {}
-    for prog, fix in (("claude", "Перезапусти Claude Code в этой папке"), ("codex", "Открой в Codex /hooks и подтверди хуки проекта")):
-        line(prog in seen, f"{prog}: хук уже срабатывал здесь" + (f", {seen[prog]}" if prog in seen else ""), fix + ". Если этой программой не работаете, пропустите")
+    for prog, fix in (("claude", "Restart Claude Code in this folder"), ("codex", "Open /hooks in Codex and approve the project hooks")):
+        line(prog in seen, f"{prog}: the hook fires here" + (f", {seen[prog]}" if prog in seen else ""), fix + ". If you do not use this program, skip it")
     for h in ("pre-commit", "pre-push"):
-        p = pr.common / "hooks" / h; line(p.exists() and "# df: ворота" in p.read_text(), f"git-хук {h}", "Запусти .df/df update")
-    hp = git(pr.root, "config", "core.hooksPath", ok=True); line(not hp, "core.hooksPath не переставлен" + (f": {hp}" if hp else ""), "Наши git-хуки не работают, добавь вызов в свои")
-    line((pr.root / ".github/workflows/df.yml").exists(), "файл CI", "Запусти .df/df update")
+        p = pr.common / "hooks" / h; line(p.exists() and OURS.search(p.read_text()), f"git hook {h}", "Run .df/df update")
+    hp = git(pr.root, "config", "core.hooksPath", ok=True); line(not hp, "core.hooksPath is not changed" + (f": {hp}" if hp else ""), "Our git hooks do not run, add the call to yours")
+    line((pr.root / ".github/workflows/df.yml").exists(), "CI file", "Run .df/df update")
     rc, out = execute(pr, "java -version"); java = "" if rc else out.splitlines()[0]
-    line(java, "Java " + java, "macOS: brew install --cask temurin@21. Ubuntu и WSL: sudo apt install openjdk-21-jre-headless")
+    line(java, "Java " + java, "macOS: brew install --cask temurin@21. Ubuntu and WSL: sudo apt install openjdk-21-jre-headless")
     line(tla_jar(), f"TLA+ {tla_jar() or ''}", "mkdir -p ~/.df && curl -fL -o ~/.df/tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar")
     print(env_line())
     return 0 if ok else 1
 
 
 def cmd_update(a):
-    """update: обновить скрипт и хуки в проекте этой версией"""
+    """update: update the script and the hooks in the project to this version"""
     pr = here()
     with pr.lock():
         sync(pr, me())
         install(pr); s = load(pr.state_file); cur = scan(pr, {})
         s["files"].update({f: cur[f] for f in GUARDED if f in cur}); s["debt"] = {f: w for f, w in s["debt"].items() if f not in GUARDED}; save(pr.state_file, s)
-    print(f"df {VERSION} стоит.")
+    print(f"df {VERSION} is installed.")
 
 
 def cmd_uninstall(a):
-    """uninstall "слова человека": убрать набор из проекта («удали набор df»)"""
-    pr = here(); q = " ".join(a); human = sys.stdin.isatty() and environment()[0] == "не узнал"
+    """uninstall "the human's words": remove the kit from the project (“remove fabrika”, «удали набор df»)"""
+    pr = here(); q = " ".join(a); human = sys.stdin.isatty() and environment()[0] == "unknown"
     w = next((w for w in reversed(jsonl(pr.human)) if norm(q) and norm(q) in norm(w["text"]) and GONE.fullmatch(w["text"])), None)
     if not human:
         if not w:
-            raise Stop("набор убирает человек: сам запускает .df/df uninstall в терминале или пишет «удали набор df»")
+            raise Stop("the human removes the kit: they run .df/df uninstall in a terminal or write “remove fabrika” («удали набор df»)")
         if verify_word(w):
-            raise Stop(verify_word(w) + ". Попроси человека самому запустить .df/df uninstall в терминале")
+            raise Stop(verify_word(w) + ". Ask the human to run .df/df uninstall in a terminal in person")
     write_hooks(pr, remove=True); left = []; hooks = load(pr.shared / "hooks.json") or {}
     for name in ("pre-commit", "pre-push"):
         p = pr.common / "hooks" / name
-        if p.exists() and "# df: ворота" in p.read_text(errors="replace"):
-            if sha(p.read_text(errors="replace")) != hooks.get(name):      # вы дописали своё: убираем только наш кусок
-                p.write_text(re.sub(r"# df: ворота.*?# df: конец\n", "", p.read_text(errors="replace"), flags=re.S)); left.append(f".git/hooks/{name}"); continue
+        if p.exists() and OURS.search(p.read_text(errors="replace")):
+            if sha(p.read_text(errors="replace")) != hooks.get(name):      # you added something of your own: we remove only our part
+                p.write_text(re.sub(OURS.pattern + r".*?# df: (?:end|конец)\n", "", p.read_text(errors="replace"), flags=re.S)); left.append(f".git/hooks/{name}"); continue
             p.unlink()
             if p.with_name(name + ".before-df").exists():
                 os.replace(p.with_name(name + ".before-df"), p)
@@ -2037,7 +2038,7 @@ def cmd_uninstall(a):
     for rel, h in listed.items():
         p = pr.root / rel
         if p.is_file() and hashlib.sha256(p.read_bytes()).hexdigest() != h:
-            left.append(rel)                      # было до нас или исправлено после нас
+            left.append(rel)                      # it was there before us or was changed after us
         elif p.is_file():
             drop(p, pr.root)
     for x in ("df", "gates.json", "installed.json"):
@@ -2048,7 +2049,7 @@ def cmd_uninstall(a):
     for x in [*pr.shared.glob("undo"), *pr.shared.glob("df.*")]:
         trash.mkdir(exist_ok=True); os.replace(x, trash / x.name)
     if trash.exists():
-        left.append(f"записи работы и копии undo в {trash}")
+        left.append(f"the records of the work and the undo copies in {trash}")
     shutil.rmtree(pr.shared, ignore_errors=True)
     for d in sorted((x for x in pr.df.rglob("*") if x.is_dir()), reverse=True):
         with contextlib.suppress(OSError):
@@ -2059,25 +2060,25 @@ def cmd_uninstall(a):
     if pr.df.exists() and not any(x.startswith(".df") for x in left):
         left.append(".df")
     if left:
-        print("Ваше оставлено: " + ", ".join(left))
-    print("Набор убран. Ваши решения, правила и модели остались в docs/adr, INVARIANTS.md, specs/tla.")
+        print("Yours, left in place: " + ", ".join(left))
+    print("The kit is removed. Your decisions, rules and models stay in docs/adr, INVARIANTS.md, specs/tla.")
 
 
-# ---------------------------------------------------------------- git и CI
+# ---------------------------------------------------------------- git and CI
 
 def cmd_git(a):
     pr = here(); push = a[:1] == ["pre-push"]
     code = [] if push else [f for f in names(pr, "diff", "--cached", "--name-only", "--no-renames", "-z") if is_code(f, pr.root) and f not in GUARDED]
     if not push and not code:
-        return                                 # тексты сохраняются всегда
+        return                                 # texts are always saved
     g = need(pr)
     with pr.lock():
         st = sync(pr, me())
         if set(heal_break(pr)) & set(code):
-            raise Stop("идёт проверка поломкой, в файле сейчас сломанный код. Повтори через минуту")
-    keys = [q["file"] for q in st["flags"] if q["kind"] == "секрет" and q["file"] in code and q["id"] not in (load(pr.shared / "not_secret.json") or [])]
+            raise Stop("a break is being checked, the file holds broken code right now. Repeat in a minute")
+    keys = [q["file"] for q in st["flags"] if q["kind"] == "secret" and q["file"] in code and not {q["id"], q["old"]} & set(load(pr.shared / "not_secret.json") or [])]
     if keys:
-        raise Stop(f"Похоже на ключ или пароль: {', '.join(keys)}. Вынеси в переменную среды. Если это не секрет, человек пишет «это не секрет», потом {pr.cmd} accept \"это не секрет\"")
+        raise Stop(f"Looks like a key or a password: {', '.join(keys)}. Move it to an environment variable. If it is not a secret, the human writes “not a secret” («это не секрет»), then {pr.cmd} accept \"the same words\"")
     if push:
         code = smuggled(pr, g)
         if mine(st, me()):
@@ -2086,19 +2087,19 @@ def cmd_git(a):
             return
     bad = set(code) & set(st["debt"])
     if bad:
-        raise Stop(debt_text(pr, bad) + " Если это правки человека, он сохраняет их сам: git commit --no-verify, CI всё перепроверит.")
+        raise Stop(debt_text(pr, bad) + " If these are the human's edits, they save them in person: git commit --no-verify, CI will check everything again.")
     if not st["now"]:
-        raise Stop(f"Код закрыт: {', '.join(sorted(code)[:5])}. Сейчас ворота {first_closed(pr, g, st['traits'])}. Дальше: {pr.cmd} next")
+        raise Stop(f"The code is closed: {', '.join(sorted(code)[:5])}. The current gate is {first_closed(pr, g, st['traits'])}. Next: {pr.cmd} next")
     late = [] if push else unaccepted(pr, g, code_changes(pr, "--cached"), "--cached")
     if late:
-        raise Stop(f"Деньги, доступ или чужие данные, приёмки не было: {', '.join(late[:5])}. " + LIGHT["money"] + f"\nСовпало только слово: человек сам пишет в .df/critical.txt строку !{late[0]}")
-    if not push:                               # дерево прошло наш pre-commit
+        raise Stop(f"Money, access or personal data, and there was no review: {', '.join(late[:5])}. " + LIGHT["money"] + f"\nIf only the word matched, the human adds a line to .df/critical.txt in person: !{late[0]}")
+    if not push:                               # the tree went through our pre-commit
         with pr.lock():
             t = load(pr.shared / "trees.json") or []; save(pr.shared / "trees.json", (t + [git(pr.root, "write-tree")])[-500:])
 
 
 def cmd_ci(a):
-    """ci --base <коммит>: перепроверить всё с нуля, записям не верить"""
+    """ci --base <commit>: check everything from scratch, trust no records"""
     o, _ = opts(a, {"base": 1}); top = git(Path.cwd(), "rev-parse", "--show-toplevel"); pr = Project(top, Path(top) / ".git")
     base = o.get("base") or ""
     if not base or set(base) == {"0"} or not git(top, "rev-parse", "--verify", base + "^{commit}", ok=True):
@@ -2107,43 +2108,43 @@ def cmd_ci(a):
         base = git(top, "merge-base", base, "HEAD", ok=True) or base
     ch = code_changes(pr, base, hidden=True)
     if not ch:
-        print("Кода в изменении нет."); return
+        print("The change has no code."); return
     g = pr.gates(); e = []; light = g and g["work"]["type"] == "light"
     if not g:
-        raise Stop("код изменён, а .df/gates.json нет или его правили мимо скрипта")
+        raise Stop("the code changed, and .df/gates.json is missing or was edited around the script")
     traits = code_traits(pr, {"work": {**g["work"], "base": base}})
-    e += [f"{f}: код в текстовом файле, его запускают или подключают" for f in sorted(ch) if not is_code(f, pr.root)]
-    e += [f"хуки сняты: {x}" for x in hooks_alive(pr)]
+    e += [f"{f}: code in a text file that is run or included" for f in sorted(ch) if not is_code(f, pr.root)]
+    e += [f"the hooks were removed: {x}" for x in hooks_alive(pr)]
     for n in () if light else range(1, 11):
         m = mode(pr, g, n, traits); r = g["gates"].get(str(n), {})
         if m == "N":
-            print(f"{n} {GATES[n]}: не касается"); continue
+            print(f"{n} {GATES[n]}: does not apply"); continue
         if r.get("status") == "skipped":
             if n in (4, 11) or work_traits(pr, g, traits) & CRITICAL:
-                e.append(f"ворота {n}: такой пропуск запрещён")
-            elif f"\tворота {n}\t«{r['quote']}»" not in pr.text(".df/skips.log"):
-                e.append(f"ворота {n}: пропуска нет в skips.log")
+                e.append(f"gate {n}: this skip is forbidden")
+            elif not any(x in pr.text(".df/skips.log") for x in (f"\tgate {n}\t“{r['quote']}”", f"\tворота {n}\t«{r['quote']}»")):
+                e.append(f"gate {n}: skips.log has no such skip")
             else:
-                print(f"{n} {GATES[n]}: ПРОПУЩЕНЫ, слова человека: «{r['quote']}». Проверьте, что вы это писали.")
+                print(f"{n} {GATES[n]}: SKIPPED, the human's words: “{r['quote']}”. Make sure you wrote this.")
             continue
         er, files = CHECKS[n](pr, g, m, True)
         if r.get("status") != "passed":
-            er.append("не пройдены")
-        er += [f"изменился после приёмки: {f}" for f, h in r.get("files", {}).items() if sha(pr.text(f)) != h]
-        e += [f"ворота {n}: {x}" for x in er]
-        print(f"{n} {GATES[n]}: " + ("ОШИБКИ" if er else "верно"))
+            er.append("not passed")
+        er += [f"changed after the review: {f}" for f, h in r.get("files", {}).items() if sha(pr.text(f)) != h]
+        e += [f"gate {n}: {x}" for x in er]
+        print(f"{n} {GATES[n]}: " + ("ERRORS" if er else "correct"))
     if light:
-        q = find_flags(pr, base, ch); e += [f"похоже на ключ или пароль: {x['file']}" for x in q if x["kind"] == "секрет"]
-        print("Обычная правка." + "".join(f"\nКрасный флаг: {flag_text(x)}" for x in q if x["kind"] != "секрет"))
-    e += [f"{f}: в таком виде приёмку не проходил" for f in unaccepted(pr, g, ch, base, all_=not light)]
+        q = find_flags(pr, base, ch); e += [f"looks like a key or a password: {x['file']}" for x in q if x["kind"] == "secret"]
+        print("An ordinary change." + "".join(f"\nRed flag: {flag_text(x)}" for x in q if x["kind"] != "secret"))
+    e += [f"{f}: was not reviewed in this form" for f in unaccepted(pr, g, ch, base, all_=not light)]
     if g["gates"].get("10", {}).get("weak"):
-        print("Приёмка слабая: принимала та же программа, что писала.")
+        print("The review is weak: the same program accepted it that wrote it.")
     if e:
-        raise Stop("CI красный:\n" + "\n".join("  - " + x for x in e))
-    print("CI зелёный.")
+        raise Stop("CI is red:\n" + "\n".join("  - " + x for x in e))
+    print("CI is green.")
 
 
-# ---------------------------------------------------------------- хуки программ
+# ---------------------------------------------------------------- program hooks
 
 TOUCHY = re.compile(r"(?:^|/)(?:gates\.json|skips\.log|critical\.txt|human\.jsonl|\.git/(?:df|hooks)(?:/.*)?|\.df(?:/df|/\*)?|\.claude(?:/settings[\w.]*)?|\.codex(?:/(?:hooks|config)[\w.]*)?|workflows/df\.yml)/*$")
 READS = set("cat head tail less more ls grep rg egrep fgrep wc stat file diff cmp echo printf pwd date cd which type true false test [ sleep du df tree jq sort uniq cut tr basename dirname realpath readlink env printenv uname whoami ps export set unset read".split())
@@ -2154,7 +2155,7 @@ TOKEN = re.compile(r"""(?P<sp>[ \t\r]+|\\\n)|(?P<nl>\n)|(?P<red>\d*(?:<<<|<<-?|&
 
 
 def shell(cmd):
-    """Команда как её видит оболочка: [(слова, куда пишет)]. Кавычки и тело heredoc это данные: письмо с примером команды не команда."""
+    """The command as the shell sees it: [(words, where it writes)]. Quotes and a heredoc body are data: a letter with a sample command is not a command."""
     out, w, red, cur, after, ends, i = [], [], [], None, None, [], 0
 
     def word():
@@ -2188,7 +2189,7 @@ def shell(cmd):
             word(); after = m[k].lstrip("0123456789")
         else:
             done()
-            while k == "nl" and ends:              # тело heredoc
+            while k == "nl" and ends:              # heredoc body
                 end, how = ends.pop(0); e = re.compile((r"^\t*" if how == "<<-" else "^") + re.escape(end) + "$", re.M).search(cmd, i)
                 i = min(e.end() + 1, len(cmd)) if e else len(cmd)
     done()
@@ -2202,7 +2203,7 @@ def shell(cmd):
 
 
 def unwrap(w):
-    """Отделить обёртки (env, sudo, time, VAR=1) от самой программы."""
+    """Separate the wrappers (env, sudo, time, VAR=1) from the program itself."""
     i = 0
     while i < len(w) and (re.match(r"\w+=", w[i]) or w[i] in ("env", "command", "exec", "sudo", "time", "nohup", "xargs", "then", "do", "else", "if", "while", "!", "{", "}")):
         i += 1
@@ -2212,7 +2213,7 @@ def unwrap(w):
 
 
 def dodges(cmds):
-    """git в обход хуков. Порядок разбора слов тот же, что в code-quality (MIT), guard-bash.ts."""
+    """git around the hooks. The words are parsed in the same order as in code-quality (MIT), guard-bash.ts."""
     for w, _ in cmds:
         env, a = unwrap(w)
         if not a or os.path.basename(a[0]) != "git":
@@ -2229,7 +2230,7 @@ def dodges(cmds):
         if a[:1] not in (["commit"], ["push"]):
             continue
         if any(re.match(r"-u|-i|--unset|--ignore", x) for x in env):
-            return True                        # git без признаков агента
+            return True                        # git without the marks of an agent
         skip = False
         for x in a[1:]:
             if skip:
@@ -2246,7 +2247,7 @@ def dodges(cmds):
 
 
 def hides(cmds):
-    """Запуск другого агента без хуков или письмо в bb без подписи отправителя."""
+    """Starting another agent without hooks, or a bb message without the sender's signature."""
     bare = False
     for w, _ in cmds:
         env, a = unwrap(w); name = os.path.basename(a[0]) if a else ""
@@ -2259,12 +2260,12 @@ def hides(cmds):
 
 
 def touches_guarded(cmds):
-    """Команда меняет служебные файлы ворот. Читать их и возвращать из git можно."""
+    """The command changes the gates' service files. Reading them and restoring them from git is fine."""
     for w, _ in cmds:
         _, a = unwrap(w); name = os.path.basename(a[0]) if a else ""
         if len(a) > 1 and (a[0] if name == "df" else a[1]).endswith("df/df") and (a[1:] if name == "df" else a[2:])[:1] in (["hook"], ["git"]):
             return True
-        # имя после --exclude, у touch -r, перед -prune только упомянуто; пробный прогон ничего не меняет
+        # a name after --exclude, in touch -r or before -prune is only mentioned; a dry run changes nothing
         dry = name in ("git", "rsync") and any(re.match(r"--dry-run$|-[a-zA-Z]*n[a-zA-Z]*$", x) for x in a)
         hit = [x for i, x in enumerate(a) if i and not dry and TOUCHY.search(x) and not x.startswith(("--exclude", "--include", "--reference")) and a[i - 1] not in NAMED.get(name, ()) and a[i + 1:i + 2] != ["-prune"]]
         into = name not in COPIES or a[-1] in hit or a[-1] in (".", "./") and any(os.path.basename(x)[:1] == "." for x in hit) or any(x.startswith(("--target", "--remove")) or x == "-t" and name != "rsync" for x in a)
@@ -2278,12 +2279,12 @@ def touches_guarded(cmds):
 
 
 def harmless(cmds, root):
-    """Команда только читает или пишет не код: долг ей не приписываем."""
+    """The command only reads or writes something that is not code: we do not charge it with the debt."""
     for w, red in cmds:
         _, a = unwrap(w); name = os.path.basename(a[0]) if a else "true"
         if any("$(" in x or "`" in x for x in a) or any("$" in x or is_code(x, root) for x in red if x != "/dev/null"):
             return False
-        if any(x.endswith(".df/df") for x in a[:2]):       # run и mutant запускают чужую команду, она может писать код
+        if any(x.endswith(".df/df") for x in a[:2]):       # run and mutant start someone else's command, and it may write code
             if {"run", "mutant"} & set(a[1:3]):
                 return False
         elif not (name in READS or name == "find" and "-delete" not in a and all(a[i + 1:i + 2] and a[i + 1] in READS for i, x in enumerate(a) if x in ("-exec", "-execdir", "-ok")) or name == "git" and a[1:2] and a[1] in GIT_READS):
@@ -2292,7 +2293,7 @@ def harmless(cmds, root):
 
 
 def targets(tool, ti, cwd, cmds=()):
-    """Файлы, которые инструмент явно собирается писать."""
+    """The files the tool is clearly about to write."""
     if tool == "apply_patch":
         t = re.findall(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", ti.get("command", ""), re.M)
     elif tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
@@ -2311,7 +2312,7 @@ def targets(tool, ti, cwd, cmds=()):
 
 
 def places(cmd, cmds, cwd):
-    """Куда команда заходит и какие пути называет. Правку внутри python или sed по маске не видно, зато виден проект, который надо сверить."""
+    """Where the command goes and which paths it names. An edit inside python or a sed mask is not visible, but the project to check is."""
     at, out = cwd, re.findall(r"~?/[\w.@/-]+", cmd)
     for w, _ in cmds:
         _, a = unwrap(w)
@@ -2322,7 +2323,7 @@ def places(cmd, cmds, cwd):
 
 
 def deny(msg, ev="PreToolUse", prog="codex"):
-    """Код 2 закрывает в обеих программах. JSON для Claude Code: без него отказ тонет в тексте команды хука."""
+    """Code 2 closes in both programs. The JSON is for Claude Code: without it the refusal drowns in the hook's command text."""
     if prog == "claude" and ev in ("PreToolUse", "PostToolUse"):
         out = {"hookSpecificOutput": {"hookEventName": ev, "permissionDecision": "deny", "permissionDecisionReason": msg}} if ev == "PreToolUse" else {"decision": "block", "reason": msg}
         print(json.dumps(out, ensure_ascii=False))
@@ -2334,15 +2335,15 @@ def how(m, n):
 
 
 def light_news(st):
-    """О чём сказать агенту в обычной правке: деньги, доступ и чужие данные зовут приёмщика, размер зовёт ворота."""
+    """What to tell the agent about an ordinary change: money, access and personal data call for a reviewer, size calls for gates."""
     return ({"money"} if CRITICAL & set(st["traits"]) else set()) | ({"big"} & set(st["traits"]))
 
 
 def closed_text(pr, g, st):
     n = first_closed(pr, g, st["traits"]) if g else None
-    way = f"Сейчас ворота {n}, {GATES[n]}: {gate_state(pr, g, n, st['traits'])[1]}. Короткий путь: {how(mode(pr, g, n, st['traits']), n)}. " if n else ""
-    return (f"Запись кода закрыта. {way}Подробно: {pr.cmd} next. Тексты, чтение и команды свободны. "
-            "Предложите человеку сначала короткий путь; пропустить ворота можно, только если он сам об этом напишет.")
+    way = f"The current gate is {n}, {GATES[n]}: {gate_state(pr, g, n, st['traits'])[1]}. The short way: {how(mode(pr, g, n, st['traits']), n)}. " if n else ""
+    return (f"Writing code is closed. {way}Details: {pr.cmd} next. Texts, reading and commands are free. "
+            "Offer the human the short way first; a gate can be skipped only if they write about it themselves.")
 
 
 def worktrees(pr):
@@ -2359,32 +2360,31 @@ STATE = ("files", "debt", "memo", "at", "gone", "open", "tool", "busy", "told", 
 
 
 def heal(pr):
-    """Удалили .df/df: возвращаем свою копию, чтобы у агента было чем сделать undo."""
+    """.df/df was deleted: we bring back our copy so that the agent has something to undo with."""
     if not (pr.df / "df").exists() and (pr.shared / "df").exists() and git(pr.root, "ls-files", ".df/df", ok=True):
         pr.df.mkdir(exist_ok=True); shutil.copyfile(pr.shared / "df", pr.df / "df"); (pr.df / "df").chmod(0o755)
-    if not (pr.shared / "on").exists() and (pr.df / "df").exists():      # свежий клон: git-хуки не скопировались
+    if not (pr.shared / "on").exists() and (pr.df / "df").exists():      # a fresh clone: the git hooks were not copied
         pr.shared.mkdir(parents=True, exist_ok=True); shutil.copyfile(pr.df / "df", pr.shared / "df"); (pr.shared / "on").write_text(VERSION + "\n"); git_hooks(pr)
 
 
 def cmd_hook(a):
-    prog = a[0] if a else "claude"
-    d = json.load(sys.stdin)
+    prog = a[0] if a else "claude"; d = json.load(sys.stdin)
     ev, tool, ti = d.get("hook_event_name") or "", d.get("tool_name") or "", d.get("tool_input") or {}
     ti = ti if isinstance(ti, dict) else {"command": str(ti)}
     prs = {}
 
     def no(msg):
-        for x in prs.values() if pre else ():      # отказали: инструмент не начался
+        for x in prs.values() if pre else ():      # we refused: the tool did not start
             with x.lock():
                 s = load(x.state_file) or {}
                 if s.get("tool", {}).pop(who, None):
                     save(x.state_file, s)
-        next(iter(prs.values())).log(f"ОТКАЗ {ev} {tool} для {who}: {msg[:160]}")
+        next(iter(prs.values())).log(f"REFUSED {ev} {tool} to {who}: {msg[:160]}")
         deny(msg, ev, prog)
 
     cwd = d.get("cwd") or os.getcwd(); sub = d.get("agent_id") or ""; top = d.get("session_id") if sub and me(d) == sub else me(d); pre, post_ = ev == "PreToolUse", ev.startswith("PostToolUse")
     cmd = str(ti.get("command") or "") if tool in ("Bash", "Monitor") else ""; cmds = shell(cmd)
-    want = targets(tool, ti, cwd, cmds); who = sub if sub and prog == "codex" and top == d.get("session_id") else top      # в Codex субагент для своих команд это отдельная сессия
+    want = targets(tool, ti, cwd, cmds); who = sub if sub and prog == "codex" and top == d.get("session_id") else top      # in Codex a subagent is a separate session for its commands
     for p in [cwd, os.environ.get("CLAUDE_PROJECT_DIR") or cwd, os.getcwd(), *want, *places(cmd, cmds, cwd)]:
         while not os.path.isdir(p):
             p = os.path.dirname(p) or cwd
@@ -2392,7 +2392,7 @@ def cmd_hook(a):
         if x:
             prs[str(x.root)] = x
     if not prs:
-        return                                 # проект без ворот не трогаем
+        return                                 # we do not touch a project without gates
     pr = next(iter(prs.values()))
     for x in prs.values():
         heal(x)
@@ -2403,7 +2403,7 @@ def cmd_hook(a):
 
     if ev == "ConfigChange":
         if hooks_alive(pr):
-            no("Настройки снимают хуки df. Верни: git checkout -- .claude/settings.json")
+            no("The settings remove the df hooks. Bring them back: git checkout -- .claude/settings.json")
         return
     if ev in ("SessionStart", "UserPromptSubmit"):
         n = record_word(pr, d.get("prompt") or "", d) if ev == "UserPromptSubmit" else None
@@ -2413,21 +2413,21 @@ def cmd_hook(a):
                 save(pr.state_file, {**{k: st[k] for k in STATE if k in st}, "busy": {**busy(st), who: time.time()}})
         g = pr.gates()
         if ev == "SessionStart":
-            print("Проект с набором df. Небольшую ясную правку просто делай, вместе с тестом: ни скиллов, ни документов, ни вопросов она не требует. Новый проект, размытая просьба, перенос данных, выкладка: сначала скилл df-router." if g and g["work"]["type"] == "light" and st["now"] else "Проект с воротами разработки. " + ("Запись кода открыта." if st["now"] else closed_text(pr, g, st)) + " Перед работой с кодом скилл df-router; письму, тексту и вопросу он не нужен.")
+            print("A project with the df kit. Just make a small clear change, together with a test: it needs no skills, documents or questions. A new project, a vague request, a data migration, a release: the df-router skill first." if g and g["work"]["type"] == "light" and st["now"] else "A project with development gates. " + ("Writing code is open." if st["now"] else closed_text(pr, g, st)) + " Before working with code, open the df-router skill; a letter, a text or a question does not need it.")
             if g and g["work"]["type"] != "light":
                 print(env_line())
         elif n:
-            print(f"df: слово человека {n}")
+            print(f"df: the human's message is word {n}")
         box = inbox(pr, who)
         if box:
-            print(f"df: для вас записей {len(box)}, прочитайте: {pr.cmd} next")
+            print(f"df: notes for you: {len(box)}, read them: {pr.cmd} next")
         return
     if ev == "PostToolUse" and tool in ("AskUserQuestion", "request_user_input"):
         r = d.get("tool_response"); r = r if isinstance(r, dict) else load_str(r)
         for v in flat((r or {}).get("answers")):
             n = record_word(pr, v, d, "ask")
             if n:
-                print(json.dumps({"hookSpecificOutput": {"hookEventName": ev, "additionalContext": f"df: ответ «{v[:60]}» это слово {n}"}}, ensure_ascii=False))
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": ev, "additionalContext": f"df: the answer “{v[:60]}” is word {n}"}}, ensure_ascii=False))
 
     writes_code = [f for f in want if (q := Project.at(os.path.dirname(f) if os.path.isdir(os.path.dirname(f)) else cwd)) and is_code(os.path.relpath(os.path.realpath(f), os.path.realpath(q.root)), q.root)]
     risky = not (tool in READ_TOOLS or cmd and harmless(cmds, cwd) or tool in ("Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch") and not writes_code)
@@ -2440,7 +2440,7 @@ def cmd_hook(a):
             if pre:
                 renew(x, who)
                 t[who] = [time.time(), risky, st["open"], sub and f"{top}/{sub}", prog]
-                if risky:                  # что убрали из индекса до этой команды: откат это не вернёт
+                if risky:                  # what was removed from the index before this command: a rollback will not bring it back
                     st["gone"] = [f for f in names(x, "diff", "--cached", "--name-only", "--diff-filter=D", "--no-renames", "-z") if f not in st["debt"]] + [f for f in st.get("gone", []) if f in st["debt"]]
             else:
                 t.pop(who, None)
@@ -2450,9 +2450,9 @@ def cmd_hook(a):
                 b[top] = time.time()
             my = mine(st, who); fresh = my - set(st["told"]); lone = {f for f, w in st["debt"].items() if w == "?"} - set(st["told"]) if own and (pre or post_) else set()
             if post_ and fresh or lone:
-                st["told"] = sorted({*st["told"], *lone, *(my if post_ else ())})   # о каждом файле говорим один раз
+                st["told"] = sorted({*st["told"], *lone, *(my if post_ else ())})   # we mention each file once
             if lone:
-                say.append(f"df: в {x.root} код изменён при закрытых воротах, кто, неизвестно: {', '.join(sorted(lone)[:8])}. Это ты: {x.cmd} undo {shlex.quote(min(lone))}. Не ты: спроси человека")
+                say.append(f"df: in {x.root} code was changed while the gates were closed, by whom is unknown: {', '.join(sorted(lone)[:8])}. If it was you: {x.cmd} undo {shlex.quote(min(lone))}. If not, ask the human")
             save(x.state_file, {**{k: st[k] for k in STATE if k in st}, "busy": b, "tool": t})
         if post_ and fresh:
             no(debt_text(x, fresh, x is not pr))
@@ -2462,13 +2462,13 @@ def cmd_hook(a):
             with x.lock():
                 s = load(x.state_file); s["near"] = sorted(news); save(x.state_file, s)
         new = [q for q in st.get("flags", []) if q["id"] not in st.get("seen_flags", [])] if post_ and own else []
-        if new:                                    # флаг виден сразу, одной строкой, и ничего не держит
+        if new:                                    # a flag is visible at once, in one line, and holds nothing
             with x.lock():
                 s = load(x.state_file); s["seen_flags"] = [q["id"] for q in st["flags"]]; save(x.state_file, s)
-            say += [f"df: красный флаг {q['id']}, {flag_text(q)}. Работать не мешает, на приёмке его закроет приёмщик" for q in new[:5]]
+            say += [f"df: red flag {q['id']}, {flag_text(q)}. It does not stop the work, the reviewer will close it at the review" for q in new[:5]]
         if ev == "Stop" and my and prog and not d.get("stop_hook_active"):
             w = sorted(my)
-            if st.get("warned") != w:             # одно предупреждение, ход не держим
+            if st.get("warned") != w:             # one warning, the turn is not held
                 with x.lock():
                     s = load(x.state_file); s["warned"] = w; save(x.state_file, s)
                 print(json.dumps({"systemMessage": "df: " + debt_text(x, my, x is not pr)}, ensure_ascii=False))
@@ -2481,31 +2481,31 @@ def cmd_hook(a):
                 continue
             rel = os.path.relpath(f, os.path.realpath(x.root))
             if rel in GUARDED or rel in (".df/gates.json", ".df/skips.log") or rel.startswith(".git/"):
-                no(f"{rel} правит только скрипт или человек. Команды: {x.cmd} status, {x.cmd} check N")
+                no(f"{rel} is edited only by the script or the human. Commands: {x.cmd} status, {x.cmd} check N")
             kind_ = is_code(rel, x.root)
             if kind_ is None and not st["now"]:
-                say.append(f"df: тип файла {rel} не знаю, считаю не кодом")
+                say.append(f"df: unknown file type {rel}, treating it as not code")
             if not kind_:
                 continue
             c = claim_conflict(x, rel, who)
             if c:
-                no(f"{rel} занят: задача {c[0]}, {c[1]['by']}. Напиши ему: {x.cmd} note --to {c[0]} --task {c[0]} --reply \"...\"")
+                no(f"{rel} is taken: task {c[0]}, {c[1]['by']}. Write to them: {x.cmd} note --to {c[0]} --task {c[0]} --reply \"...\"")
             code_cmd = True
             if rel in st["debt"] and rel not in my:
                 o = st["debt"][rel]
-                no(f"{rel} изменён при закрытых воротах, " + (f"это сделала другая сессия ({o}). Договоритесь или возьмите другой файл." if o != "?" else
-                   f"кто изменил, неизвестно: человек или фоновая команда. Спроси человека. Вернуть как было: {x.cmd} undo {shlex.quote(rel)}"))
+                no(f"{rel} was changed while the gates were closed, " + (f"another session did it ({o}). Come to an agreement or take another file." if o != "?" else
+                   f"and it is unknown who changed it: the human or a background command. Ask the human. To restore: {x.cmd} undo {shlex.quote(rel)}"))
         if code_cmd and my:
             no(debt_text(x, my, x is not pr))
         if code_cmd and not st["now"]:
             no(closed_text(x, g, st))
         if cmd and own:
-            # в обход хуков можно, если за командой нет кода, который ворота ещё не пропустили
+            # going around the hooks is fine if the command has no code behind it that the gates have not let through
             if hides(cmds) or dodges(cmds) and (my or not st["now"] and (smuggled(x, g) or any(is_code(f, x.root) for f in (
                     dirty(x) if re.search(r"\bgit\s+add\b|\s-[a-z]*a|--all", cmd) else names(x, "diff", "--cached", "--name-only", "-z"))))):
-                no(f"Эта команда обходит проверку ворот или прячет отправителя. Дальше: {x.cmd} next")
+                no(f"This command goes around the gate check or hides the sender. Next: {x.cmd} next")
             if touches_guarded(cmds):
-                no("Команда трогает служебные файлы ворот, их правит только скрипт. Читать можно: cat, grep, git diff.")
+                no("The command touches the gates' service files, only the script edits them. Reading is fine: cat, grep, git diff.")
     if say:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": ev, "additionalContext": "; ".join(say)}}, ensure_ascii=False))
 
@@ -2521,27 +2521,27 @@ def load_str(s):
         return {}
 
 
-# ---------------------------------------------------------------- вход
+# ---------------------------------------------------------------- entry
 
 def here():
     pr = Project.at(os.getcwd())
     if not pr:
-        raise Stop('ворот здесь нет. Поставить: df init <тип> "название"')
+        raise Stop('there are no gates here. To install: df init <type> "title"')
     return pr
 
 
 def main(argv):
     cmds = {k[4:]: v for k, v in globals().items() if k.startswith("cmd_")}
     if not argv or argv[0] not in cmds:
-        print(f"df {VERSION}: ворота разработки\n" + "\n".join("  " + v.__doc__ for v in cmds.values() if v.__doc__)); return 0 if not argv or argv[0] in ("help", "-h", "--help") else 1
+        print(f"df {VERSION}: development gates\n" + "\n".join("  " + v.__doc__ for v in cmds.values() if v.__doc__)); return 0 if not argv or argv[0] in ("help", "-h", "--help") else 1
     try:
         return cmds[argv[0]](argv[1:]) or 0
     except Stop as x:
         print(x, file=sys.stderr); return 2 if argv[0] == "hook" else 1
-    except Exception as x:                     # сбой хука не повод закрывать человеку письмо: код удержат git-хук и CI
+    except Exception as x:                     # a hook failure is no reason to stop the human's letter: the git hook and CI will hold the code
         if argv[0] != "hook":
             raise
-        print(f"df: сбой хука ({type(x).__name__}: {x}). Проверь: .df/df doctor", file=sys.stderr); return 1
+        print(f"df: hook failure ({type(x).__name__}: {x}). Check: .df/df doctor", file=sys.stderr); return 1
 
 
 if __name__ == "__main__":

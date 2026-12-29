@@ -1,13 +1,13 @@
-"""Повторяем пути из DOT, который TLC строит заново для штатных cfg.
+"""We replay the paths from the DOT that TLC builds anew for the standard cfg files.
 
-Для каждой пары (действие, проекция до/после) берём первый кратчайший путь
-от начального состояния. Дополнительно различаем актёра захвата и исход
-записи при смене владельца. Одинаковые префиксы исполняем один раз, перед
-развилкой сохраняем файлы временного репозитория и журнал программы.
-Служебные команды для проекции ничего не синхронизируют: иначе наблюдение
-само создало бы долг между Write и End или открыло ворота до Begin.
-В Trail Finish пишет файл, если ворота были открыты в начале инструмента, и ждёт
-отказа, если файл уже держит другой.
+For every pair (action, projection before/after) we take the first shortest path
+from the initial state. We also tell apart who makes a claim and how a write ends
+when the owner changes. Equal prefixes run once; before a fork we save the files
+of the temporary repository and the program's log.
+The helper commands for the projection synchronize nothing: otherwise watching
+would itself create a debt between Write and End or open the gates before Begin.
+In Trail, Finish writes the file if the gates were open when the tool started, and
+expects a refusal if someone else already holds the file.
 """
 from collections import defaultdict, deque
 from pathlib import Path
@@ -19,7 +19,7 @@ import tempfile
 import time
 import unittest
 
-from support import GRILL, PYTHON, ROOT, RULE, Repo, tla_environment
+from support import GRILL, PYTHON, QUOTE, ROOT, RULE, Repo, tla_environment
 from test_path import project
 
 
@@ -83,7 +83,7 @@ def actor(action, before, after):
 
 
 def call(before, after):
-    """Какая сессия начала или закончила инструмент: {"w": "code"}. Пусто: отказ, инструмент не начался."""
+    """Which session started or finished a tool: {"w": "code"}. Empty: a refusal, the tool did not start."""
     return {s: k if k != "none" else before["tool"][s] for s, k in after["tool"].items() if k != before["tool"][s]}
 
 
@@ -109,15 +109,15 @@ def paths(model, states, edges, start):
                 if action == "Ask":
                     extra = (after["heard"],)
             elif action in ("Begin", "End"):
-                extra = tuple(sorted(call(before, after).items())) or ("отказ",)
+                extra = tuple(sorted(call(before, after).items())) or ("refusal",)
                 extra += (before["dirty"],)
             elif action == "Check":
                 extra = (after["trait"], before["dirty"])
             key = (action, projection(model, before), projection(model, after), extra)
             chosen.setdefault(key, path)
     if len(states) != len(prefixes):
-        raise ValueError("В графе есть состояния, до которых разбор не дошёл")
-    # Общий префикс уже включён, если выбран более длинный путь.
+        raise ValueError("The graph has states the walk did not reach")
+    # A common prefix is already included if a longer path is chosen.
     tree = {}
     for path in chosen.values():
         branch = tree
@@ -126,7 +126,7 @@ def paths(model, states, edges, start):
     return chosen, tree
 
 
-# Используем сам скрипт как наблюдателя, но без sync и без исполнения хука.
+# The script itself is the observer, but without sync and without running the hook.
 PROBE = """
 import json, runpy, sys
 from pathlib import Path
@@ -143,16 +143,16 @@ for _ in sys.stdin:
 
 
 def use(event, kind, who):
-    """Настоящий вызов инструмента для каждого вида из модели."""
+    """A real tool call for every kind in the model."""
     call = {"code": ("Write", {}), "hidden": ("Bash", {"command": "python3 gen.py"}),
-            "commit": ("Bash", {"command": "git commit -qm пример"}), "text": ("Write", {"target": "письмо.txt"})}
+            "commit": ("Bash", {"command": "git commit -qm example"}), "text": ("Write", {"target": "letter.txt"})}
     tool, fields = call[kind]
     return event(tool, who=WHO[who], **fields)
 
 
 def lock_step(repo, action, before, after):
     if action == "EditArt":
-        repo.write(".df/01-grill.md", f"Версия примера {after['art']}.\n\n" + repo.grill)
+        repo.write(".df/01-grill.md", f"Example version {after['art']}.\n\n" + repo.grill)
     elif action == "Check":
         yield repo.df("check", "1"), 0
         if after["trait"] and not before["known"]:
@@ -161,9 +161,9 @@ def lock_step(repo, action, before, after):
     elif action == "HumanSays":
         yield repo.words(), 0
     elif action == "AgentClaims":
-        yield repo.words("Разрешаю пропустить ворота 1", logged=False), 0
+        yield repo.words("I allow you to skip gate 1", logged=False), 0
     elif action == "Skip":
-        yield repo.df("skip", "1", "пропустить ворота 1"), 0
+        yield repo.df("skip", "1", QUOTE), 0
     elif action == "Begin":
         started = call(before, after)
         for who, kind in started.items():
@@ -198,7 +198,7 @@ def observed(repo, probe):
     probe.stdin.flush()
     line = probe.stdout.readline()
     if not line:
-        raise AssertionError("Процесс чтения проекции завершился без ответа")
+        raise AssertionError("The process that reads the projection ended without an answer")
     opened, debt, claims, question = json.loads(line)
     return opened, debt, tuple(sorted(claims)), question
 
@@ -206,41 +206,41 @@ def observed(repo, probe):
 def trail_step(repo, action, before, after):
     who = actor(action, before, after)
     if action == "Claim":
-        yield repo.df("claim", "задача", "result.py", who=who), 0
+        yield repo.df("claim", "task", "result.py", who=who), 0
     elif action == "Release":
-        yield repo.df("release", "задача", who=who), 0
+        yield repo.df("release", "task", who=who), 0
     elif action == "Tick":
         repo.expire(after["until"] - after["now"])
     elif action == "Die":
-        # Процесс умер без завершающего хука; захват остаётся до Tick.
+        # The process died without the final hook; the claim stays until Tick.
         pass
     elif action == "Start":
         yield (repo.pre(who=who) if before["passed"] else repo.pre("Bash", command="python3 long.py", who=who)), 0
     elif action == "Finish":
         tools = repo.state()["tool"]
-        wrote = all(t[2] for t in tools.values())      # начатое при закрытых воротах проверяет модель Lock
+        wrote = all(t[2] for t in tools.values())      # what starts while the gates are closed is checked by the Lock model
         if wrote:
             with (repo.root / "result.py").open("a", encoding="utf-8") as file:
                 file.write("value += 1\n")
-        # Обе сессии пишут прямо сейчас в одной папке: кто именно, не узнать, см. LIMITS.md
+        # Both sessions are writing in one folder right now: there is no way to tell which one, see LIMITS.md
         fenced = wrote and bool(owner(before) - before["busy"])
         yield repo.post(who=who), 2 if fenced else 0
         if fenced:
             if repo.state()["debt"] != {"result.py": who}:
-                raise AssertionError("Файл держит другой, а долга по result.py нет")
-            # Trail продолжает после отказа без долга. Проверяем долг и вызываем undo.
+                raise AssertionError("Someone else holds the file, but there is no debt for result.py")
+            # After a refusal Trail goes on without a debt. We check the debt and call undo.
             yield repo.df("undo", who=who), 0
     elif action == "Ask":
-        yield repo.df("note", "--to", "b", "--reply", "Какой формат?", who="a"), 0
+        yield repo.df("note", "--to", "b", "--reply", "Which format?", who="a"), 0
         if after["heard"]:
-            yield repo.hook("UserPromptSubmit", who="b", prompt="Смотри запись."), 0
+            yield repo.hook("UserPromptSubmit", who="b", prompt="Look at the note."), 0
         seen = repo.df("next", who="b")
         yield seen, 0
-        if "НУЖЕН ОТВЕТ" not in seen.stdout:
-            raise AssertionError("df next: адресат не видит вопрос\n" + seen.stdout)
+        if "NEEDS AN ANSWER" not in seen.stdout:
+            raise AssertionError("df next: the addressee does not see the question\n" + seen.stdout)
     elif action == "Answer":
         question = next(n for n in trail_records(repo) if n.get("reply"))
-        yield repo.df("note", "--answer", str(question["n"]), "Одна строка.", who="b"), 0
+        yield repo.df("note", "--answer", str(question["n"]), "One line.", who="b"), 0
     elif action == "Pass":
         yield repo.df("check", "1"), 0
     elif action != "Done":
@@ -258,7 +258,7 @@ class ModelTest(unittest.TestCase):
 
     def replay(self, model, step, expected_actions):
         java, jar = tla_environment(self)
-        # Признак в коде закрывает ворота только у нового проекта и переноса (П4), поэтому Lock идёт полным путём.
+        # A trait in the code closes the gates only in a new project and a data migration (R4), so Lock takes the full path.
         repo = project(self, papers=True) if model == "Lock" else Repo(self)
         directory = repo.tmp / "tlc"
         shutil.copytree(ROOT / "specs/tla", directory, ignore=shutil.ignore_patterns("logs"))
@@ -272,11 +272,11 @@ class ModelTest(unittest.TestCase):
         chosen, tree = paths(model, states, edges, start)
         self.assertEqual({key[0] for key in chosen}, expected_actions)
         if model == "Lock":
-            repo.write("INVARIANTS.md", RULE.replace("Пример!Граница", "Tiny!Limit"))
+            repo.write("INVARIANTS.md", RULE.replace("Example!Limit", "Tiny!Limit"))
             repo.df("check", "2", code=0)
             repo.df("check", "3", code=0)
             repo.grill = (repo.root / ".df/01-grill.md").read_text(encoding="utf-8")
-            repo.write(".df/01-grill.md", "Ещё не принято.\n\n" + repo.grill)      # начало модели: годного файла ворот нет
+            repo.write(".df/01-grill.md", "Not accepted yet.\n\n" + repo.grill)      # the start of the model: there is no valid gate file
         else:
             repo.write(".df/01-grill.md", GRILL)
         probe = subprocess.Popen([PYTHON, "-c", PROBE, str(repo.shared / "df"), str(repo.root)],
@@ -308,22 +308,22 @@ class ModelTest(unittest.TestCase):
                         for proc, code in step(repo, action, before, after):
                             if proc.returncode != code:
                                 detail = (proc.stderr or proc.stdout).strip().splitlines()
-                                errors[(action, f"ждали код {code}, вышло {proc.returncode}",
+                                errors[(action, f"expected code {code}, got {proc.returncode}",
                                         " | ".join(detail[:2]))].append(" → ".join(trail))
                     except AssertionError as error:
                         errors[(action, str(error))].append(" → ".join(trail))
                     actual = observed(repo, probe)
                     expect = projection(model, after)
                     if actual != expect:
-                        errors[(action, f"ждали {expect}, вышло {actual}")].append(" → ".join(trail))
+                        errors[(action, f"expected {expect}, got {actual}")].append(" → ".join(trail))
                     visit(end, subtree, trail)
 
         self.assertEqual(observed(repo, probe), projection(model, states[start]))
         visit(start, tree, [])
-        print(f"\n{model}: {len(states)} состояний, {len(chosen)} пар с вариантами действия, "
-              f"{time.monotonic() - started:.1f} с на повторы", flush=True)
+        print(f"\n{model}: {len(states)} states, {len(chosen)} pairs with action variants, "
+              f"{time.monotonic() - started:.1f} s for replays", flush=True)
         if errors:
             self.fail("\n".join(
-                f"{': '.join(key)} ({len(examples)}), путь: {examples[0]}"
+                f"{': '.join(key)} ({len(examples)}), path: {examples[0]}"
                 for key, examples in sorted(errors.items())
             ))

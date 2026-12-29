@@ -1,13 +1,13 @@
-# 0009. Поломку делаем прямо в рабочей папке
+# 0009. We make a break right in the working folder
 
-Чтобы узнать, держит ли тест правило, код надо сломать в одном месте и посмотреть, покраснеет ли проверка. Скрипт меняет файл на месте, гоняет команду и возвращает прежнее содержимое.
+To learn whether a test holds a rule, you break the code in one place and see whether the check turns red. The script changes the file in place, runs the command and restores the previous content.
 
-Решение: прежнее содержимое сначала ложится в хранилище git, а запись о поломке в состояние рабочей копии. Процесс убили: файл вернёт следующий вызов скрипта или хука. Если поверх поломки кто-то писал, чужая правка остаётся, а прежний текст назван в журнале. Пока поломка идёт, сверка считает сломанный файл прежним, и долга никто не получает.
+Decision: the previous content first goes into the git storage, and a record of the break goes into the state of the working copy. If the process is killed, the next call of the script or the hook restores the file. If someone wrote on top of the break, their edit stays, and the log says where the previous text is. While a break is running, the comparison treats the broken file as the previous one, and nobody gets a debt.
 
-## Отвергнуто
-- Отдельная рабочая копия: в ней нет установленных зависимостей, для проекта на Node это минуты и гигабайты.
-- Генератор тысяч поломок: дорого, а правил в проекте десяток, хватает одной точной поломки на правило.
+## Rejected
+- A separate working copy: it has no installed dependencies, and for a Node project that means minutes and gigabytes.
+- A generator of thousands of breaks: it is expensive, a project has about ten rules, and one precise break per rule is enough.
 
-## Последствия
-- Время изменения файла меняется вместе с содержимым и возвращается назад, иначе Python взял бы прежний скомпилированный файл.
-- Пока идёт поломка, соседняя сессия прочитает сломанный файл. Это секунды, и сама поломка одна на рабочую копию.
+## Consequences
+- The file's modification time changes together with the content and is restored too, otherwise Python would take the old compiled file.
+- While a break is running, a neighbouring session will read the broken file. It lasts seconds, and a working copy runs one break at a time.

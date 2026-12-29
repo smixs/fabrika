@@ -1,14 +1,14 @@
-# 0001. Скрипт на Python 3.9+, один файл, лежит в проекте как `.df/df`
+# 0001. The script is Python 3.9+, one file, kept in the project as `.df/df`
 
-Контекст: нужен один файл без зависимостей для macOS, Linux и Windows WSL. Его зовут хуки на каждый вызов инструмента, git-хук и CI.
+Context: we need one file without dependencies for macOS, Linux and Windows WSL. The hooks call it for every tool call, and so do the git hook and CI.
 
-Решение: Python 3.9+, только стандартная библиотека. Git на macOS приходит вместе с Python (Command Line Tools), в Linux и WSL Python 3 стоит почти всегда, на машинах GitHub есть готовый. Копия лежит в проекте (`.df/df`), вторая в общей папке git (`.git/df/df`): удалили первую, хук всё равно работает.
+Decision: Python 3.9+, the standard library only. On macOS git comes together with Python (Command Line Tools), Linux and WSL almost always have Python 3, and GitHub machines have it ready. One copy lies in the project (`.df/df`), the second in the shared git folder (`.git/df/df`): if the first is deleted, the hook still works.
 
-## Отвергнуто
-- Node: Claude Code и Codex теперь ставятся одним бинарником, Node у человека может не быть.
-- Bash: разбор JSON без `jq` ненадёжен, а `jq` это зависимость.
-- Go или Rust: четыре сборки под разные машины, и человек не может прочитать, что стоит у него на входе.
+## Rejected
+- Node: Claude Code and Codex now install as a single binary, so the human may not have Node.
+- Bash: parsing JSON without `jq` is unreliable, and `jq` is a dependency.
+- Go or Rust: four builds for different machines, and the human cannot read what guards their door.
 
-## Последствия
-- Старт около 40 мс на каждый вызов инструмента.
-- Имя `df` занято системной командой, поэтому зовём полным путём: `.df/df status`.
+## Consequences
+- About 40 ms to start on every tool call.
+- `df` is already a system command, so we call the script by its full path: `.df/df status`.

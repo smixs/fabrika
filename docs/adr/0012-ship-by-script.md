@@ -1,12 +1,12 @@
-# 0012. Выкладывает скрипт, а не агент
+# 0012. The script releases, not the agent
 
-Выкладка необратима для тех, кто уже пользуется приложением, поэтому ворота 11 не проверяют рассказ о ней, а делают её сами. `df ship` убеждается, что ворота 1–10 пройдены и человек написал, что пора выкладывать, запускает команду из `DEPLOY.md` с переменной `DF_VERSION`, ждёт ответа по адресу проверки и сверяет в нём версию. Не дождался или версия другая: сразу запускает команду отката и проверяет, что прежняя версия снова отвечает.
+A release cannot be undone for the people who already use the app, so gate 11 does not check a story about the release, it makes the release. `df ship` makes sure that gates 1-10 are passed and that the human wrote it is time to release. It runs the command from `DEPLOY.md` with the variable `DF_VERSION`, waits for an answer at the check address and compares the version in it. If there is no answer or the version is different, it runs the rollback command at once and checks that the previous version answers again.
 
-## Отвергнуто
-- Запрещать агенту команду выкладки в хуке: у каждого хостинга она своя, а запрет по тексту команды обходится одной строкой. Выкладка мимо скрипта просто не закрывает ворота 11.
-- Верить коду возврата команды выкладки: он зелёный и тогда, когда отвечает старая версия.
+## Rejected
+- Forbidding the agent the release command in the hook: every hosting has its own, and one line gets around a ban on the text of a command. A release past the script simply does not pass gate 11.
+- Trusting the exit code of the release command: it is green even when the old version answers.
 
-## Последствия
-- Приложение обязано показывать свою версию по адресу проверки: скрипт передаёт её в `DF_VERSION`.
-- Если проверять нечем, кроме команды (бот, фоновая задача), вместо адреса пишут команду, её вывод читается так же.
-- Откат возвращает код, а не данные: для данных нужна копия, её восстановление отработано на воротах 4.
+## Consequences
+- The app must show its version at the check address: the script passes it in `DF_VERSION`.
+- If only a command can check it (a bot, a background job), a command goes in place of the address, and its output is read the same way.
+- A rollback brings back the code and not the data: data needs a backup, and gate 4 rehearses restoring it.

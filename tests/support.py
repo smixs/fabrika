@@ -1,4 +1,4 @@
-"""Временный репозиторий с настоящими командами и хуками df."""
+"""A temporary repository with the real df commands and hooks."""
 import atexit
 from functools import lru_cache
 import json
@@ -16,33 +16,33 @@ ROOT = Path(__file__).resolve().parents[1]
 PYTHON = sys.executable
 SOURCE = ROOT / "bin/df"
 SEED_LOCK = Lock()
-QUOTE = "пропустить ворота 1"
-GRILL = """## Что делаем
-Убираем лишний пробел при выводе результата.
-## Готово, когда
-Команда `python3 result.py` выводит ровно одну строку.
-## Вопрос человеку
-нет выбора: формат результата задан исходным примером.
+QUOTE = "skip gate 1"
+GRILL = """## What we build
+We remove the extra space when the result is printed.
+## Done when
+The command `python3 result.py` prints exactly one line.
+## Question
+no choice: the source example sets the format of the result.
 """
-BUG = """## Воспроизведение
-На исходном примере результат равен нулю.
-## Причина
-В файле result.py неверно задано начальное значение.
-## Задетые места
-Команда чтения результата обращается к той же переменной.
+BUG = """## Reproduction
+On the source example the result equals zero.
+## Cause
+The file result.py sets a wrong initial value.
+## Affected places
+The command that reads the result uses the same variable.
 """ + GRILL
 
-ADR = """# Вывод результата
-Начальное значение берём из примера входного файла.
-## Отвергнуто
-- Запрашивать значение при запуске дольше одной команды.
-## Последствия
-- Строку вывода проверяем на исходном примере во временной папке.
+ADR = """# Printing the result
+We take the initial value from the example of the input file.
+## Rejected
+- Asking for the value at every start: it takes longer than one command.
+## Consequences
+- We check the printed line on the source example in a temporary folder.
 """
 
-RULE = """| № | Правило | Признак | Проверка |
+RULE = """| # | Rule | Trait | Check |
 |---|---|---|---|
-| П1 | Значение остаётся в допустимом диапазоне | деньги | Пример!Граница |
+| R1 | The value stays inside the allowed range | money | Example!Limit |
 """
 
 MODEL = r"""---- MODULE Tiny ----
@@ -59,7 +59,7 @@ CFG = "INIT Init\nNEXT Next\nCONSTANT Broken = FALSE\nINVARIANT Limit\n"
 
 @lru_cache(maxsize=1)
 def bare():
-    """Один скрипт без папки skills рядом: копировать 64 скилла в каждый пробный проект незачем, их ставит test_kit."""
+    """The script alone, without the skills folder next to it: test projects do not need copies of 64 skills, test_kit installs them."""
     storage = tempfile.TemporaryDirectory(); atexit.register(storage.cleanup)
     path = Path(storage.name) / "bin/df"; path.parent.mkdir(); shutil.copyfile(SOURCE, path)
     return path
@@ -79,22 +79,22 @@ def tla_jar():
 def tla_environment(test):
     java = shutil.which("java")
     if not java or subprocess.run([java, "-version"], capture_output=True, timeout=5).returncode:
-        test.skipTest("Нет рабочей Java для запуска TLC.")
+        test.skipTest("There is no working Java to run TLC.")
     jar = tla_jar()
     if not jar:
-        test.skipTest("Нет tla2tools.jar для запуска TLC. Укажите TLA_JAR.")
+        test.skipTest("There is no tla2tools.jar to run TLC. Set TLA_JAR.")
     return java, jar
 
 
 @lru_cache(maxsize=1)
 def seed(env):
-    """Одинаковый исходный коммит для независимых временных репозиториев."""
+    """The same first commit for independent temporary repositories."""
     storage = tempfile.TemporaryDirectory()
     atexit.register(storage.cleanup)
     root = Path(storage.name)
     env = {**dict(env), "HOME": storage.name, "XDG_CONFIG_HOME": storage.name}
     (root / "result.py").write_text("value = 0\n", encoding="utf-8")
-    for args in (("init", "-q", "--template="), ("add", "result.py"), ("commit", "-qm", "Начало")):
+    for args in (("init", "-q", "--template="), ("add", "result.py"), ("commit", "-qm", "Start")):
         subprocess.run(["git", *args], cwd=root, env=env, check=True,
                        capture_output=True, timeout=15)
     base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root,
@@ -103,7 +103,7 @@ def seed(env):
 
 
 class Repo:
-    def __init__(self, test, kind="feature", title="Строка результата"):
+    def __init__(self, test, kind="feature", title="Result line"):
         tmp = tempfile.TemporaryDirectory()
         test.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name).resolve()
@@ -117,8 +117,8 @@ class Repo:
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_TERMINAL_PROMPT": "0",
-            "GIT_AUTHOR_NAME": "Тест",
-            "GIT_COMMITTER_NAME": "Тест",
+            "GIT_AUTHOR_NAME": "Test",
+            "GIT_COMMITTER_NAME": "Test",
             "GIT_AUTHOR_EMAIL": "test@example.invalid",
             "GIT_COMMITTER_EMAIL": "test@example.invalid",
             "GIT_AUTHOR_DATE": "2000-01-01T00:00:00Z",
@@ -142,7 +142,7 @@ class Repo:
         shutil.copytree(storage.name, self.root)
         if kind:
             self.df("init", kind, title, script=self.script, code=0)
-            self.hook("UserPromptSubmit", prompt="Начинаем.", code=0)
+            self.hook("UserPromptSubmit", prompt="Let us begin.", code=0)
             self.alive()
 
     def run(self, *args, cwd=None, who="a", data=""):
@@ -152,7 +152,7 @@ class Repo:
 
     def expect(self, proc, code, message=None):
         output = proc.stdout + proc.stderr
-        where = f"{proc.args!r} → {proc.returncode}\n{output}"
+        where = f"{proc.args!r} -> {proc.returncode}\n{output}"
         self.test.assertEqual(proc.returncode, code, where)
         if message:
             self.test.assertIn(message, output, where)
@@ -196,24 +196,24 @@ class Repo:
                          agent_id=agent_id, code=0)
 
     def alive(self):
-        """Хук видел этот вызов: check и skip без этого справедливо отказывают."""
+        """The hook has seen this call: without it check and skip rightly refuse."""
         path, = self.shared.glob("wt-*.json")
         path.write_text(json.dumps({**json.loads(path.read_text()), "hook_at": time.time()}), encoding="utf-8")
 
     def open_short(self):
         self.write(".df/01-grill.md", GRILL)
-        self.df("check", "1", code=0, message="Код открыт")
-        self.hook("UserPromptSubmit", prompt="Дальше.", code=0)
+        self.df("check", "1", code=0, message="The code is open")
+        self.hook("UserPromptSubmit", prompt="Go on.", code=0)
 
     def state(self):
         path, = self.shared.glob("wt-*.json")
         return json.loads(path.read_text())
 
-    def expire(self, remaining=0, task="задача"):
+    def expire(self, remaining=0, task="task"):
         path = self.shared / "claims.json"
         if path.exists():
             claims = json.loads(path.read_text())
             if task in claims:
-                # Отрицательный срок надёжно просрочен, большой положительный ещё действует.
+                # A negative time is surely over, a large positive one is still valid.
                 claims[task]["until"] = 4_000_000_000 if remaining > 0 else 0
                 path.write_text(json.dumps(claims), encoding="utf-8")

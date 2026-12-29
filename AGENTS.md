@@ -1,17 +1,18 @@
-# Fabrika: карта для агента
+# Fabrika: a map for the agent
 
-Fabrika это Dark Factory на ранбуках, скиллах и хуках: агенты пишут код и доказывают, что он работает. Весь скрипт в одном файле, зависимостей нет: Python 3.9 и git.
+Fabrika is a Dark Factory made of runbooks, skills and hooks: agents write the code and prove that it works. The whole script is one file with no dependencies: Python 3.9 and git.
 
-| Нужно | Где |
+| You need | Where |
 |---|---|
-| скрипт: ворота, хуки, git-хуки, выкладка | `bin/df` |
-| правила и чем проверены | [INVARIANTS.md](INVARIANTS.md) |
-| чего набор не держит | [LIMITS.md](LIMITS.md) |
-| решения и отвергнутое | `docs/adr/` |
-| слова | [GLOSSARY.md](GLOSSARY.md) |
-| скиллы, которые ставятся в проект | `skills/` |
+| the script: gates, hooks, git hooks, release | `bin/df` |
+| the rules and what checks them | [INVARIANTS.md](INVARIANTS.md) |
+| what the kit does not hold | [LIMITS.md](LIMITS.md) |
+| decisions and what was rejected | `docs/adr/` |
+| words | [GLOSSARY.md](GLOSSARY.md) |
+| skills that go into a project | `skills/` |
 
-- Тесты: `cd tests && python3 -B -m unittest test_lock`, так же остальные файлы `test_*.py`.
-- Нарочные поломки: `python3 -B tests/mutants.py П17`. Новое правило приходит вместе со своей поломкой.
-- Модели: `specs/tla/`, запускать в один поток.
-- `bin/df` не растёт: новое добавляем взамен старого.
+- Tests: `cd tests && python3 -B -m unittest test_lock`, the same for the other `test_*.py` files.
+- Deliberate breaks: `python3 -B tests/mutants.py R17`. A new rule comes together with its own break.
+- Models: `specs/tla/`, run them in one thread.
+- `bin/df` does not grow: anything new replaces something old.
+- Everything is in English. Russian stays only in `README.ru.md`, the `*.ru.svg` pictures and the words the human may say in Russian.

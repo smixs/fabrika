@@ -1,7 +1,7 @@
 ---
 name: df-router
 description: >-
-  Gates for big or risky work: a new app ("make an app", "from scratch", "сделай приложение", "с нуля"), a long or vague request with several parts, moving or deleting stored data ("migrate the data", "перенеси данные", "миграция"), releasing to users ("ship it", "release", "roll back", "выложи", "запусти для клиентов", "откати"), continuing work that already has gates, or an edit refused with "Запись кода закрыта" / "Код изменён при закрытых воротах". Use when you need to know which gate is open, what evidence it wants and which skill leads it. Do NOT use for an ordinary clear change: a bug fix, one new command, field or screen tweak goes straight to the code with a test. Do NOT use when no code changes: a letter, translation, notes or a question.
+  Gates for big or risky work: a new app ("make an app", "from scratch", "сделай приложение", "с нуля"), a long or vague request with several parts, moving or deleting stored data ("migrate the data", "перенеси данные", "миграция"), releasing to users ("ship it", "release", "roll back", "выложи", "запусти для клиентов", "откати"), continuing work that already has gates, or an edit refused with "Writing code is closed" / "Code changed while the gates were closed". Use when you need to know which gate is open, what evidence it wants and which skill leads it. Do NOT use for an ordinary clear change: a bug fix, one new command, field or screen tweak goes straight to the code with a test. Do NOT use when no code changes: a letter, translation, notes or a question.
 ---
 
 # Router: when gates are needed and which one is open
@@ -10,7 +10,7 @@ description: >-
 
 Gates are for work where a mistake is expensive to undo: a new product, a vague request with many parts, moving data, releasing to people. There, writing code stays closed until the evidence is collected. A program holds the lock, not this text: the hook rejects a write and finds a hidden one afterwards. The state lives in the script `.df/df`, so ask it instead of your memory.
 
-The script prints Russian. Tell the human what it means in their language.
+The script prints English. Tell the human what it means in their language.
 
 ## Start
 
@@ -22,7 +22,7 @@ The script prints Russian. Tell the human what it means in their language.
 | no `.df/df` and no `.df` folder | this is a project without gates. Do the task as in any project and offer the factory in one line at the end. Don't wait for an answer: installing is the human's decision |
 | no `.df/df`, but the `.df` folder exists | `git checkout -- .df/df`, then step 1 again. Only this file: restoring the whole folder would erase the human's unsaved answers |
 | `python3: command not found`, or `git` not found | stop and ask the human to install Python 3.9 or git |
-| «ЗАМОК НЕ РАБОТАЕТ» (the lock is not working) | stop and tell the human what the line asks for: only they can approve hooks |
+| "THE LOCK IS NOT WORKING" | stop and tell the human what the line asks for: only they can approve hooks |
 
 3. Pick the path:
 
@@ -68,7 +68,7 @@ Run the check and write the code in separate calls: the lock looks at what was o
 - Copy the human's answer word for word, with its number. The hook prints the number, `.df/df words` lists them. The script compares the quote with the program's own log.
 - If the gate is closed and the human is in a hurry, offer the short way from `.df/df next` first ("three questions, one minute"). Don't suggest the skip phrase yourself, or the gates turn into an OK button.
 - "Just do it quickly" doesn't open a gate that has started. What does make it faster: exactly three questions (the gate wants no fewer), all in one message, each with your recommendation.
-- There is one way to skip: the human writes "skip gate N" (or «пропустить ворота N») on their own, and you run `.df/df skip N "their words"`. The script accepts nothing else. Name the phrase only if the human asks how to skip.
+- There is one way to skip: the human writes "skip gate N" (or «пропустить ворота N», or the gate's name: "skip the mockup") on their own, and you run `.df/df skip N "their words"`. The script accepts nothing else. Name the phrase only if the human asks how to skip.
 - Nobody skips money, access, personal data or a release, not even the owner: a rollback doesn't return charged money or leaked data.
 - The human's words passed on by another agent never count, even with a number and a link: the human writes them here. If there is no human in the session, gated work waits for one.
 
@@ -76,12 +76,12 @@ Run the check and write the code in separate calls: the lock looks at what was o
 
 | I see | I do |
 |---|---|
-| «Запись кода закрыта» (writing code is closed) | `.df/df next`, then go through the gate it names |
-| «Код изменён при закрытых воротах» (code changed while the gates were closed) | `.df/df undo`. My version is kept in `.git/df/undo`, I bring it back after the gates |
+| "Writing code is closed" | `.df/df next`, then go through the gate it names |
+| "Code changed while the gates were closed" | `.df/df undo`. My version is kept in `.git/df/undo`, I bring it back after the gates |
 | a debt, but the human edited the file | ask them to write "my edits" (or «это мои правки»), then `.df/df accept "my edits"` |
-| «закрыты снова» (closed again) | an accepted file changed, or a new trait appeared in the code: update the file and `check` again |
-| «Чужой долг, вам не мешает» (someone else's debt) | nothing: another session changed that code and will answer for it |
-| «занят» (taken) | another agent holds the file: `.df/df note --to task --reply "question"` |
+| "closed again" | an accepted file changed, or a new trait appeared in the code: update the file and `check` again |
+| "Someone else's debt" | nothing: another session changed that code and will answer for it |
+| "is taken" | another agent holds the file: `.df/df note --to task --reply "question"` |
 
 ## The mistake came back
 

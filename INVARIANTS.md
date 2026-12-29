@@ -1,27 +1,27 @@
-# Правила
+# Rules
 
-| № | Правило | Признак | Проверка | Если нарушено |
+| # | Rule | Trait | Check | If broken |
 |---|---|---|---|---|
-| П1 | Код принят, только если ворота были открыты в начале вызова, который его записал | состояния | `Lock!CodeOnlyWhenOpen` | агент написал код без вопросов |
-| П2 | Пока у сессии есть долг, её новая запись кода, коммит с этим кодом и push не проходят | состояния | `Lock!DebtStopsCode` | агент «не заметил» отказ и сохраняет дальше |
-| П3 | Изменили принятый файл: ворота закрыты | состояния | `Lock!StaleIsClosed` | приняли один замысел, сделали другой |
-| П4 | Признак появился в коде нового проекта или переноса данных: ворота закрыты, пока его не учли | состояния, деньги | `Lock!TraitCloses` | «мелкая правка» задела деньги без модели |
-| П5 | Пропуск бывает только со словами человека | права доступа | `Lock!SkipNeedsHuman` | агент разрешил сам себе |
-| П6 | Деньги, доступ, чужие данные и выкладку не пропускает никто | деньги, права доступа | `Lock!CriticalNeverSkipped` | двойное списание «по просьбе» |
-| П7 | Задачу держит один агент | два писателя | `Trail!OneOwner` | двое правят одно и то же |
-| П8 | Запись в файл, который держит другой, не принимается | два писателя | `Trail!OnlyOwnerWrites` | проснувшийся агент затёр чужую работу |
-| П9 | Запись без ответа видна адресату, даже если звонок потерян | очередь | `Trail!UnansweredVisible` | агент ждёт вечно, второй не знает |
-| П10 | Ворота не закрываются с вопросом без ответа | состояния | `Trail!NoPassWithQuestion` | сдали, а вопрос висит |
-| П11 | Умерший владелец не запирает задачу | два писателя | `Trail!DeadCanBeReplaced` | задача стоит, пока человек не заметит |
-| П12 | Сессия, которая не пишет код, ни разу не получает отказ | состояния | `Lock!PeaceNeverRefused` | человек просил переписать письмо, а набор всё закрыл |
-| П13 | Код не принимает тот, кто его писал. Писал субагент: автором считается и его сессия. Свежий субагент принять может, с пометкой «слабая приёмка». Начали работу с воротами: автор обычных правок остаётся автором | нет | `python3 tests/mutants.py П` | автор согласился сам с собой |
-| П14 | Выложить можно только принятый код и только по ясному слову человека из этой работы, если это последнее, что он написал. Перед выкладкой ворота проверяются заново. Версия не совпала: скрипт откатывает сам. Приёмку работы без денег, доступа и чужих данных человек вправе пропустить, тогда об этом пишет сам выпуск | нет | `python3 tests/mutants.py В11` | у людей работает не то, что проверяли |
-| П15 | Поломка для проверки тестов всегда возвращает файл и не стирает чужую правку | нет | `python3 tests/mutants.py В` | в проекте осталась нарочная ошибка |
-| П17 | Код про деньги, доступ и чужие данные не проходит в коммит и CI, пока именно это содержимое не принял не автор. Команда `init` этого не снимает | деньги, права доступа, чужие данные | `python3 tests/mutants.py П17` | возврат денег сломан, а человеку сказали «готово» |
-| П18 | Хук проверяет каждый проект, куда команда заходит или чей путь называет | два писателя | `python3 tests/mutants.py П18` | агент пишет в соседнюю папку мимо закрытых ворот |
-| П16 | Красный флаг ничего не запирает, но без ответа приёмщика работа не принята | нет | `python3 tests/mutants.py Ф` | проверку ослабили, и никто не заметил |
-| П19 | В программе агента без хуков держат коммит, CI и выкладка. Слово человека там принимаем только из его терминала, а приёмку помечаем «слабая»: автора скрипт не знает | права доступа | `python3 tests/mutants.py П19` | агент из незнакомой программы разрешил себе выкладку сам |
-| П20 | Бумаги ворот и слова человека принимаем на русском и на английском одинаково: ни отказа, ни послабления из-за языка | нет | `python3 tests/mutants.py П20` | англоязычный человек застрял на воротах, или «not fixed» сошло за «fixed» |
+| R1 | Code is accepted only if the gates were open at the start of the call that wrote it | states | `Lock!CodeOnlyWhenOpen` | the agent wrote code without asking anything |
+| R2 | While a session has a debt, its new code writes, commits with that code and pushes do not go through | states | `Lock!DebtStopsCode` | the agent “did not notice” the refusal and keeps saving |
+| R3 | An accepted file changed: the gates are closed | states | `Lock!StaleIsClosed` | one idea was accepted, another was built |
+| R4 | A trait appeared in the code of a new project or a data migration: the gates are closed until it is accounted for | states, money | `Lock!TraitCloses` | a “small edit” touched money without a model |
+| R5 | A skip happens only with the human's words | access rights | `Lock!SkipNeedsHuman` | the agent gave itself permission |
+| R6 | Nobody skips money, access, personal data or a release | money, access rights | `Lock!CriticalNeverSkipped` | a double charge “by request” |
+| R7 | One agent holds a task | two writers | `Trail!OneOwner` | two agents edit the same thing |
+| R8 | A write to a file held by someone else is not accepted | two writers | `Trail!OnlyOwnerWrites` | an agent that woke up overwrote someone else's work |
+| R9 | An unanswered note stays visible to its addressee even if the call was lost | queue | `Trail!UnansweredVisible` | one agent waits forever, the other does not know |
+| R10 | Gates do not pass while a question has no answer | states | `Trail!NoPassWithQuestion` | the work was handed in with a question hanging |
+| R11 | A dead owner does not lock the task | two writers | `Trail!DeadCanBeReplaced` | the task stands still until the human notices |
+| R12 | A session that writes no code never gets a refusal | states | `Lock!PeaceNeverRefused` | the human asked to rewrite a letter and the kit closed everything |
+| R13 | Whoever wrote the code does not accept it. If a subagent wrote it, its session counts as an author too. A fresh subagent may accept, marked “weak review”. When work with gates begins, the author of the ordinary changes stays an author | none | `python3 tests/mutants.py R` | the author agreed with themselves |
+| R14 | Only accepted code can be released, and only on a clear word from the human in this work, if it is the last thing they wrote. The gates are checked again before the release. If the version does not match, the script rolls back by itself. The human may skip the review of work without money, access and personal data, and then the release itself says so | none | `python3 tests/mutants.py S11` | people are using something other than what was checked |
+| R15 | A break made to test the tests always restores the file and never overwrites someone else's edit | none | `python3 tests/mutants.py B` | a deliberate error stayed in the project |
+| R17 | Code about money, access and personal data does not get into a commit or through CI until someone other than the author accepts exactly this content. The `init` command does not lift this | money, access rights, personal data | `python3 tests/mutants.py R17` | refunds are broken and the human was told “done” |
+| R18 | The hook checks every project a command enters or names by path | two writers | `python3 tests/mutants.py R18` | an agent writes into a neighbouring folder past closed gates |
+| R16 | A red flag locks nothing, but the work is not accepted without the reviewer's answer to it | none | `python3 tests/mutants.py F` | a check was weakened and nobody noticed |
+| R19 | In an agent's program without hooks, the commit, CI and the release hold the line. There we accept the human's word only from their terminal and mark the review “weak”: the script does not know the author | access rights | `python3 tests/mutants.py R19` | an agent from an unknown program allowed itself to release |
+| R20 | Gate papers and the human's words are accepted in Russian and in English alike: the language causes neither a refusal nor a concession | none | `python3 tests/mutants.py R20` | an English-speaking human got stuck at the gates, or “not fixed” passed for “fixed” |
 
-Допущения: одна машина, часы идут вперёд, хук программы вызывается на каждый инструмент, сессии в одной рабочей копии не пишут один файл в один и тот же миг.
-Вне модели: подделка файлов мимо хука, это ловит CI. Список того, что не держим, в `LIMITS.md`.
+Assumptions: one machine, the clock moves forward, the program calls the hook for every tool, and sessions in one working copy do not write the same file at the same instant.
+Outside the model: files forged past the hook, CI catches that. `LIMITS.md` lists what we do not hold.

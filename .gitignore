@@ -2,6 +2,6 @@ __pycache__/
 *.pyc
 specs/tla/logs/
 states/
-# копии скиллов ставит df update, исходники в skills/
+# df update installs these copies of the skills, the sources are in skills/
 /.claude/skills/
 /.agents/skills/

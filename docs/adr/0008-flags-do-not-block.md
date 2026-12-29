@@ -1,14 +1,14 @@
-# 0008. Красный флаг не держит ни запись, ни ход
+# 0008. A red flag holds neither a write nor a turn
 
-Агент умеет сделать тесты зелёными, не починив код: удалить проверку, ослабить, выключить, подменить модуль. Скрипт сравнивает тесты до и после работы целиком: каждому прежнему тесту ищет пару по имени, по тем же проверкам, по похожему телу. Чего не нашёл или что стало слабее, то красный флаг.
+An agent can turn tests green without fixing the code: delete a check, weaken it, switch it off, replace a module. The script compares all the tests before and after the work: for every old test it looks for a pair by name, by the same checks, by a similar body. What it did not find, or what became weaker, is a red flag.
 
-Решение: флаг виден сразу одной строкой и ничего не останавливает. Закрывает его приёмщик, а не автор: «законно, потому что…» или возврат. Пока флаг открыт, закрыты ворота 10. Исключение одно: похожее на ключ не попадёт в коммит, пока человек не скажет, что это не секрет.
+Decision: a flag shows up at once in one line and stops nothing. The reviewer closes it, not the author: "legitimate, because..." or a return. While a flag is open, gate 10 is closed. There is one exception: something that looks like a key does not get into a commit until the human says it is not a secret.
 
-## Отвергнуто
-- Останавливать запись по флагу: честная правка (тест удалён вместе с функцией) выглядит так же, и агента пришлось бы пропускать руками.
-- Сравнивать куски diff, как в `code-quality`: перенос и новый формат строк давали ложный флаг, а переименование в не тест проходило молча.
-- Сложность кода как ворота: дорого и не ловит обман.
+## Rejected
+- Stopping a write on a flag: an honest edit (a test deleted together with its function) looks the same, and someone would have to let the agent through by hand.
+- Comparing pieces of the diff, as `code-quality` does: a move or new formatting gave a false flag, while a rename into something that is not a test went through silently.
+- Code complexity as a gate: it is expensive and does not catch cheating.
 
-## Последствия
-- Одна честная правка стоит приёмщику не больше одной строки объяснения на файл.
-- Обман внутри теста, который не меняет числа и вида проверок, скрипт не видит: это работа приёмщика и поломок.
+## Consequences
+- One honest edit costs the reviewer at most one line of explanation per file.
+- The script does not see cheating inside a test that keeps the number and the kind of checks: that is the job of the reviewer and the breaks.

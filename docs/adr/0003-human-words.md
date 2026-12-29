@@ -1,13 +1,13 @@
-# 0003. Слова человека подтверждает журнал самой программы
+# 0003. The program's own log confirms the human's words
 
-Контекст: пропуск ворот держится на дословных словах человека. Хук получает сообщение как «сообщение пользователя» и от человека, и от другого агента. Проверено 28.12.2026: первое сообщение порождённой нити bb и `bb thread tell` с вычищенным окружением приходят без всякой пометки.
+Context: skipping a gate rests on the exact words of the human. The hook receives a message as "a user message" both from the human and from another agent. Checked on 2026-12-28: the first message of a spawned bb thread and a `bb thread tell` with a cleaned environment arrive with no mark at all.
 
-Решение: хук пишет сообщение в `.git/df/human.jsonl`, а при пропуске скрипт заново ищет его в журнале программы (Claude Code, Codex) или в журнале bb и смотрит, кто отправитель. Не считаются: субагент, `claude -p`, `codex exec`, сообщение с пометкой другого агента, первое сообщение нити bb. Для пропуска нужны слова «пропустить ворота N», а не любое согласие.
+Decision: the hook writes the message into `.git/df/human.jsonl`. On a skip the script looks for it again in the program's log (Claude Code, Codex) or in the bb log and checks who sent it. These do not count: a subagent, `claude -p`, `codex exec`, a message marked as coming from another agent, the first message of a bb thread. A skip needs the words "skip gate N" and not just any consent.
 
-## Отвергнуто
-- Верить записи хука: агент может сам вызвать хук с выдуманным текстом.
-- Подпись ключом: ключ лежит у того же пользователя, агент его прочитает.
+## Rejected
+- Trusting the hook's record: an agent can call the hook itself with invented text.
+- Signing with a key: the key belongs to the same user, so the agent can read it.
 
-## Последствия
-- «Просто сделай быстро» ворота не открывает. Агент просит одну точную фразу.
-- `bb thread tell` с вычищенным окружением bb записывает как человека. Хук отклоняет очевидный вид такой команды, полностью не держим.
+## Consequences
+- "Just do it quickly" does not open the gates. The agent asks for one exact phrase.
+- bb records `bb thread tell` with a cleaned environment as the human. The hook refuses the obvious form of that command; we do not hold it completely.

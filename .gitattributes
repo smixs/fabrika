@@ -1,4 +1,4 @@
-# в поставку не идут записи нашей собственной работы
+# the records of our own work do not go into the shipped kit
 .df export-ignore
 .claude export-ignore
 .codex export-ignore

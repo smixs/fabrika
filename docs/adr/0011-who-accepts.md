@@ -1,13 +1,13 @@
-# 0011. Кто принял работу, решает хук, а не подпись в файле
+# 0011. The hook decides who accepted the work, not a signature in a file
 
-Автор не принимает себя сам. Подпись в файле подделать легко, поэтому скрипт берёт приёмщика из записи хука: какая сессия или какой субагент сейчас запустил `.df/df check 10`. Авторов он знает так же: это те, чьи вызовы меняли код в этой работе.
+The author does not accept their own work. A signature in a file is easy to forge, so the script takes the reviewer from the hook's record: which session or which subagent has just run `.df/df check 10`. It knows the authors the same way: these are the ones whose calls changed the code in this work.
 
-Решение: приёмщик не из списка авторов. Главная сессия, чей субагент писал код, тоже автор. Та же программа, что у автора, даёт пометку «слабая приёмка», ворота при этом открываются: у человека может быть одна подписка. Команды из «Готово, когда» скрипт запускает сам в момент приёмки, пересказу не верит.
+Decision: the reviewer must not be on the list of authors. A main session whose subagent wrote the code is an author too. The same program as the author's gives the mark "weak review", and the gate still opens: the human may have only one subscription. The script runs the commands from "Done when" itself at the moment of the review and does not trust a retelling.
 
-## Отвергнуто
-- Требовать другую фирму: с одной подпиской работа встала бы навсегда.
-- Верить переменной DF_AGENT при приёмке: её задаёт сам агент одной строкой.
+## Rejected
+- Requiring another company's model: with one subscription the work would stop forever.
+- Trusting the DF_AGENT variable at the review: the agent sets it itself in one line.
 
-## Последствия
-- Автор может запустить приёмщика с готовым ответом в поручении. Скрипт этого не видит, поэтому красные флаги, поломки и команды он считает сам.
-- Принятое содержимое запоминается по файлам: правка после приёмки закрывает ворота 9 и 10 обратно, а CI сверяет каждый изменённый файл.
+## Consequences
+- The author can start a reviewer with a ready answer in the assignment. The script does not see that, so it counts the red flags, the breaks and the commands itself.
+- Accepted content is remembered file by file: an edit after the review closes gates 9 and 10 again, and CI compares every changed file.

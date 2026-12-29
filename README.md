@@ -22,6 +22,8 @@ The factory is made of runbooks, skills and hooks. It lives in your repository a
 | "It is live" | asks the server for its version and rolls back a broken release |
 | "I will not do it again" | turns a repeated mistake into a check that catches it |
 
+What the factory cannot catch is listed in [LIMITS.md](LIMITS.md).
+
 A new product goes through the whole line. A small fix goes straight to code, with a test. A second agent always reviews code about money, access and personal data.
 
 ## Twelve steps

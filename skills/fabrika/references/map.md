@@ -133,13 +133,13 @@ Every skill in the factory, by what the human is trying to do. One line each, fo
 
 ## When it refuses
 
-The script prints Russian, here is what it means:
+What its messages mean:
 
 | It says | It means |
 |---|---|
-| «Запись кода закрыта» | a step before the code has no proof yet: `.df/df next` names it |
-| «Код изменён при закрытых воротах» | code was written too early: `.df/df undo`, a copy is kept |
-| «приёмки не было» | money, access or personal data: a fresh agent must accept it first |
-| «ЗАМОК НЕ РАБОТАЕТ» | the program does not run the hooks: the human restarts it or approves them |
+| "Writing code is closed" | a step before the code has no proof yet: `.df/df next` names it |
+| "Code changed while the gates were closed" | code was written too early: `.df/df undo`, a copy is kept |
+| "there was no review" | money, access or personal data: a fresh agent must accept it first |
+| "THE LOCK IS NOT WORKING" | the program does not run the hooks: the human restarts it or approves them |
 
 The rules behind each step are in the `df-router` skill, `references/gates.md`.

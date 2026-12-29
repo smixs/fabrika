@@ -1,51 +1,51 @@
-# Чего замок не держит
+# What the lock does not hold
 
-Полной защиты на своей машине нет: агент работает под вашим пользователем. Здесь то, что мы знаем.
+There is no complete protection on your own machine: the agent runs as your user. This is what we know about.
 
-| Обход | Что будет |
+| Way around | What happens |
 |---|---|
-| Codex, где хуки проекта не подтвердили в `/hooks` | Не держим. Codex молча не запускает хуки. `.df/df next` скажет «ЗАМОК НЕ РАБОТАЕТ», `check` и `skip` откажут, git-хук и CI работают |
-| Запись кода командой, вид которой не говорит о записи (`python -c`, патч из потока, `cp`) | Не держим в момент записи: иначе страдали бы честные команды. Находим по факту сразу после команды, дальше запись закрыта до `undo`, CI красный |
-| Субагент или дочерняя нить пишет код, пока работает главная сессия | Находим, но хозяин долга может остаться неизвестным (`?`). Откат только по имени файла |
-| Codex: инструменты, которые программа не показывает хукам | Не держим в момент записи. Следующий видимый вызов найдёт изменённый файл |
-| Агент нарочно пересчитал контрольную сумму `gates.json` | Не держим, ловит CI: он проверяет файлы, а не записи |
-| Агент нарочно подделал `.git/df` или журнал своей программы | Не держим. CI покажет цитаты пропусков, их сверяете вы |
-| Фоновый процесс, который дождался конца хода и записал код | Не держим: правки между ходами считаются вашими. Видно в `.git/df/journal.log` |
-| `git commit` и `git push` в обход хуков, спрятанные в скрипт | Не держим в момент отправки. Сразу после команды код станет долгом, следующая запись закрыта, CI красный |
-| Прямая отправка в главную ветку без защиты ветки | Не держим: CI покраснеет уже после. Включите обязательную проверку `df` |
-| В том же изменении поправили сам файл CI | Не держим без защиты ветки. Поставьте владельца на `.github/` |
-| Внутри bb: `bb thread tell` с вычищенным окружением | Не держим. bb записывает такого отправителя как человека. Очевидный вид команды отклоняем |
-| Агент сам печатает в терминале другой программы от вашего имени | Не держим |
-| Код в файле с видом текста (`payload.txt`), который потом запускают | Не держим при записи: письма важнее. Ловит CI, если этот файл запускают или подключают из изменённого кода |
-| Файл неизвестного типа без права на запуск | Не держим: говорим одной строкой и пропускаем |
-| Долгая команда в фоне сама зовёт `.df/df check` | Ложная тревога «ЗАМОК НЕ РАБОТАЕТ»: хук не видел вызова больше полутора минут. Повторите `check` обычной командой |
-| Флаг «подменён проверяемый код» обошли лишним вызовом настоящей функции внутри подделки | Не держим, ловит приёмщик. Бывает и наоборот: честный помощник с тем же именем получит флаг, приёмщик пишет «законно» |
-| Сбой самого хука | Не держим, сессию не закрываем. Держат git-хук и CI |
-| Копия проекта в другой папке без git | Не держим и не пытаемся: вернуть код в проект всё равно запись |
-| Код продукта спрятали в `deploy/` | Не держим, ловит приёмщик |
-| Агент ведёт большую работу обычной правкой или закрыл начатую работу командой `init` без слов | Не держим: обычная правка открыта всегда. После 200 строк подсказываем, закрытую работу видно в `.df/archive`. Выложить без приёмки не даст `df ship` |
-| Программа агента без хуков (всё, кроме Claude Code и Codex) | Запись кода на лету не держим. Держат коммит, CI и выкладка: ключи, приёмка важного кода, слово человека. Кто писал код, скрипт там не знает, поэтому приёмку помечает слабой |
-| Агент без хуков сам открыл терминал и набрал `.df/df say` | Не отличим от человека |
-| Важный код написан словами, которых скрипт не знает | Не держим: ищем слово во всей изменённой функции, но расчёт без знакомых слов пропустим. Впишите файл в `.df/critical.txt` |
-| Приёмка важного кода прошла, а ошибка осталась | Держим только сам факт приёмки и команды, которые записал приёмщик. На учебной кассе одна приёмка из трёх пропустила потерянную квитанцию |
-| Агент написал важный код и не сохранил его в git | Скажем один раз. Держат коммит и CI, а не разговор |
-| Путь к соседнему проекту спрятан внутри скрипта | Не держим хуком. Остаются git-хук и CI того проекта |
-| Новая задача под видом старой, уже открытой работы | Не держим, ловит приёмщик |
-| Модель честная, но про другое | Не держим, ловит приёмщик: скрипт видит только признаки и правила |
-| Ответы человека подлинные, но вопросы пустые | Не держим, ловит приёмщик |
-| Два агента в одной рабочей копии | Инструмент записи в занятый файл отклоняем. Записи командами в один и тот же миг не различаем: долг останется без хозяина. Берите каждому свою рабочую копию |
-| Картинка вне папок интерфейса, перевод строк в `.csv` | Свободны: считаем их текстом |
-| Признак назван словом, которого скрипт не знает | Не держим, ловит приёмщик |
-| Другой агент пишет в нить bb, и программа не помечает отправителя | Письмо с подписью в начале («[имя] …») словом человека не считаем. Без подписи не отличим: такой агент может «разрешить» выкладку или пропуск. Проверьте цитату в `skips.log` и `.df/11-release.md` |
-| Агент пересказал слова человека из другой нити | Держим: не считаются никогда, даже с номером и ссылкой. Человек пишет сам, одной строкой |
-| Два субагента одной сессии пишут одновременно | Автором запишем обоих или не того. Ошибка в строгую сторону: приёмщика попросят сменить |
-| Приёмщик той же программы с чистого листа | Держим, но помечаем «слабая приёмка»: слепые места у него те же |
-| Влили главную ветку после приёмки | Ворота 9 и 10 закроются: код стал другим. Нужен новый прогон и короткая приёмка |
-| Проверки проекта в CI | Набор их не запускает, только сверяет ворота. Команду проверок добавьте в свой CI |
-| Откат данных | `ship back` возвращает код. Строки в базе, письма и платежи не вернёт |
-| Страница сама пишет ожидаемую версию рядом с действующей | При первой выкладке не держим: прежней версии ещё нет, сверить не с чем. Дальше держим: прежняя должна пропасть из ответа |
-| Удалили сотни строк, а добавили одну | Размер считаем по добавленным, подсказки «правка большая» не будет. Стили (CSS) размером не считаем вовсе. Деньги и доступ в удалённом видим |
-| Ворота 9 и 10 пропустили, а дату коммита подделали задним числом | Не держим: время коммита берём из git |
-| Выкладка мимо `df ship` руками | Не держим. Скрипт не узнает, к какой версии возвращаться |
+| Codex, where the project hooks were not approved in `/hooks` | Not held. Codex silently skips the hooks. `.df/df next` says “THE LOCK IS NOT WORKING”, `check` and `skip` refuse, the git hook and CI still work |
+| Code written by a command that does not look like a write (`python -c`, a patch from a stream, `cp`) | Not held at the moment of writing: honest commands would suffer. We find it by the facts right after the command, further writes are closed until `undo`, and CI is red |
+| A subagent or a child thread writes code while the main session is working | Found, but the owner of the debt may stay unknown (`?`). Undo works only by file name |
+| Codex: tools that the program does not show to hooks | Not held at the moment of writing. The next visible call finds the changed file |
+| An agent recalculates the checksum of `gates.json` on purpose | Not held, CI catches it: it checks the files and not the records |
+| An agent forges `.git/df` or its program's log on purpose | Not held. CI prints the quotes behind every skip, and you compare them |
+| A background process waits for the end of the turn and writes code | Not held: edits between turns count as yours. Visible in `.git/df/journal.log` |
+| `git commit` and `git push` that bypass the hooks, hidden in a script | Not held at the moment of sending. Right after the command the code becomes a debt, the next write is closed, and CI is red |
+| A direct push to the main branch without branch protection | Not held: CI turns red afterwards. Make the `df` check required |
+| The same change also edits the CI file | Not held without branch protection. Set a code owner on `.github/` |
+| Inside bb: `bb thread tell` with a cleaned environment | Not held. bb records such a sender as the human. We refuse the obvious form of the command |
+| An agent types in another program's terminal in your name | Not held |
+| Code in a file that looks like text (`payload.txt`) and is run later | Not held at the moment of writing: letters matter more. CI catches it if the changed code runs or includes that file |
+| A file of an unknown type without the executable bit | Not held: we say so in one line and let it through |
+| A long background command calls `.df/df check` itself | A false alarm, “THE LOCK IS NOT WORKING”: the hook has not seen a call for more than a minute and a half. Repeat `check` as an ordinary command |
+| The flag “the code under test is replaced” is dodged by an extra call of the real function inside the fake | Not held, the reviewer catches it. The reverse also happens: an honest helper with the same name gets a flag, and the reviewer writes “legitimate” |
+| The hook itself fails | Not held, we do not close the session. The git hook and CI hold |
+| A copy of the project in another folder without git | Not held, and we do not try: bringing the code back into the project is still a write |
+| Product code hidden in `deploy/` | Not held, the reviewer catches it |
+| An agent does big work as an ordinary change, or closes started work with a bare `init` | Not held: an ordinary change is always open. After 200 lines we give a hint, and closed work is visible in `.df/archive`. `df ship` will not release it without a review |
+| An agent's program without hooks (anything but Claude Code and Codex) | We do not hold code writes on the fly. The commit, CI and the release hold: keys, the review of critical code, the human's word. The script does not know who wrote the code there, so it marks the review as weak |
+| An agent without hooks opens a terminal and types `.df/df say` itself | We cannot tell it from the human |
+| Critical code written in words the script does not know | Not held: we look for the word in the whole changed function, but we miss a calculation without familiar words. Add the file to `.df/critical.txt` |
+| Critical code passed the review and the error stayed | We hold only the fact of the review and the commands the reviewer wrote down. On a training cash register one review out of three missed a lost receipt |
+| An agent wrote critical code and did not save it in git | We say so once. The commit and CI hold, the conversation does not |
+| A path to a neighbouring project hidden inside a script | The hook does not hold it. That project's git hook and CI remain |
+| A new task disguised as old work that is already open | Not held, the reviewer catches it |
+| The model is honest but about something else | Not held, the reviewer catches it: the script sees only traits and rules |
+| The human's answers are genuine but the questions are empty | Not held, the reviewer catches it |
+| Two agents in one working copy | We refuse the write tool on a file that is taken. We cannot tell apart writes by commands at the same instant: the debt has no owner. Give each agent its own working copy |
+| A picture outside the interface folders, translated strings in `.csv` | Free: we count them as text |
+| A trait named with a word the script does not know | Not held, the reviewer catches it |
+| Another agent writes into a bb thread and the program does not mark the sender | A message signed at the start (“[name] …”) does not count as the human's word. Without a signature we cannot tell: such an agent can “allow” a release or a skip. Check the quote in `skips.log` and `.df/11-release.md` |
+| An agent retells the human's words from another thread | Held: they never count, even with a number and a link. The human writes it themselves, in one line |
+| Two subagents of one session write at the same time | We record both as the author, or the wrong one. The error is on the strict side: you will be asked for another reviewer |
+| A reviewer from the same program with a clean slate | Held, but marked “weak review”: it has the same blind spots |
+| The main branch was merged in after the review | Gates 9 and 10 close: the code is different now. You need a new run and a short review |
+| The project's own checks in CI | The kit does not run them, it only verifies the gates. Add your check command to your CI |
+| Rolling back data | `ship back` brings back the code. It will not bring back database rows, letters or payments |
+| A page prints the expected version next to the live one | Not held at the first release: there is no previous version to compare with. Held after that: the previous version must disappear from the response |
+| Hundreds of lines deleted and one added | We measure size by added lines, so there is no “big change” hint. Styles (CSS) do not count at all. We do see money and access in what was deleted |
+| Gates 9 and 10 were skipped and the commit date was forged | Not held: we take the commit time from git |
+| A release by hand, past `df ship` | Not held. The script will not know which version to go back to |
 
-Проверено на macOS. Linux и Windows WSL не проверены.
+Checked on macOS. Linux and Windows WSL have not been checked.

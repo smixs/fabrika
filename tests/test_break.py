@@ -1,4 +1,4 @@
-"""Поломка с возвратом: поймана, не поймана, убит процесс, чужая правка поверх."""
+"""A break with restore: caught, not caught, the process killed, someone else's edit on top."""
 import json
 import signal
 import subprocess
@@ -16,24 +16,24 @@ class BreakTest(unittest.TestCase):
         self.file = self.repo.root / "result.py"
 
     def test_caught(self):
-        self.repo.df("mutant", "П1", "result.py", "= 0", "= 1", "--", CHECK, code=0, message="поймана")
+        self.repo.df("mutant", "R1", "result.py", "= 0", "= 1", "--", CHECK, code=0, message="Break caught")
         self.assertEqual(self.file.read_text(), "value = 0\n")
-        self.repo.df("mutant", "П1", "result.py", "value = 0", "value = 0  # то же", "--", CHECK, code=1, message="НЕ ПОЙМАНА")
+        self.repo.df("mutant", "R1", "result.py", "value = 0", "value = 0  # same", "--", CHECK, code=1, message="NOT CAUGHT")
         self.assertEqual(self.repo.git("status", "--porcelain", "--", "result.py").stdout, "")
 
     def test_wrong_break_is_refused(self):
-        for old, new, cmd, want in (("нет такого", "x", CHECK, "встречается 0"), ("= 0", "= (", CHECK, "не читается"), ("= 0", "= 1", "false", "красная ещё до поломки")):
-            self.repo.df("mutant", "П1", "result.py", old, new, "--", cmd, code=1, message=want)
+        for old, new, cmd, want in (("no such text", "x", CHECK, "occurs 0"), ("= 0", "= (", CHECK, "cannot be parsed"), ("= 0", "= 1", "false", "red even before the break")):
+            self.repo.df("mutant", "R1", "result.py", old, new, "--", cmd, code=1, message=want)
 
     def broken(self):
-        """Процесс с поломкой в самом разгаре."""
-        p = subprocess.Popen([PYTHON, self.repo.root / ".df/df", "mutant", "П1", "result.py", "= 0", "= 1", "--", "grep -q 0 result.py || sleep 30"], cwd=self.repo.root,
+        """A process in the middle of a break."""
+        p = subprocess.Popen([PYTHON, self.repo.root / ".df/df", "mutant", "R1", "result.py", "= 0", "= 1", "--", "grep -q 0 result.py || sleep 30"], cwd=self.repo.root,
                              env={**self.repo.env, "DF_AGENT": "a"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         for _ in range(200):
             if self.file.read_text() == "value = 1\n":
                 return p
             time.sleep(0.05)
-        self.fail("поломка не началась")
+        self.fail("the break did not start")
 
     def stop(self, p):
         import os
@@ -44,7 +44,7 @@ class BreakTest(unittest.TestCase):
         self.repo.pre("Bash", command="python3 x.py", who="b", code=0); self.repo.post("Bash", command="python3 x.py", who="b", code=0)
         self.assertEqual(self.repo.state()["debt"], {})
         self.repo.git("add", "result.py")
-        self.repo.expect(self.repo.run("git", "commit", "-qm", "чужой код"), 1, "сломанный код")
+        self.repo.expect(self.repo.run("git", "commit", "-qm", "foreign code"), 1, "broken code")
         self.stop(p)
         self.repo.post("Bash", command="python3 x.py", who="b", code=0)
         self.assertEqual(self.file.read_text(), "value = 0\n")
@@ -54,7 +54,7 @@ class BreakTest(unittest.TestCase):
         p = self.broken(); self.stop(p)
         self.file.write_text("value = 7\n"); self.repo.df("status", code=0)
         self.assertEqual(self.file.read_text(), "value = 7\n")
-        self.assertIn("прежний текст", (self.repo.shared / "journal.log").read_text())
+        self.assertIn("the previous text", (self.repo.shared / "journal.log").read_text())
 
 
 if __name__ == "__main__":

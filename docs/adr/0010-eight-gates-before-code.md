@@ -1,15 +1,15 @@
-# 0010. Код закрыт до ворот 8, у мелкой работы это один файл
+# 0010. The code is closed until gate 8, small work needs one file
 
-План держит код закрытым, пока не пройдены восемь ворот. Для нового проекта это восемь разных решений, для мелкого бага восемь файлов были бы наказанием.
+The plan keeps the code closed until eight gates are passed. For a new project these are eight different decisions; for a small bug eight files would be a punishment.
 
-Решение: у бага, экрана и скрипта спецификация, задачи и радиус лежат в файле ворот 1: «Готово, когда», «Задетые места». Проходят они вместе с ним, одной проверкой. Правка больше 200 строк становится фичей и заводит отдельные файлы; о приближении к порогу скрипт говорит заранее.
+Decision: for a bug, a screen or a script, the spec, the tasks and the radius live in the file of gate 1: "Done when", "Affected places". They pass together with it, in one check. An edit over 200 lines becomes a feature and gets separate files; the script warns in advance that the limit is near.
 
-Отказ сначала называет короткий путь и время, а про пропуск говорит, что решить о нём может только сам человек. Готовой фразы пропуска в отказе больше нет: агент повторял её человеку, и ворота становились кнопкой «ок».
+A refusal names the short way and the time first, and about a skip it says that only the human can decide. The ready-made skip phrase is gone from the refusal: the agent repeated it to the human, and the gates turned into an "ok" button.
 
-## Отвергнуто
-- Отдельные пустые файлы для мелкой работы: их заполняли бы одинаковыми словами.
-- Заготовки файлов из скрипта: формат нужен один раз и живёт в справке скилла, а в скрипте это сотня строк.
+## Rejected
+- Separate empty files for small work: they would be filled with the same words.
+- File templates from the script: the format is needed once and lives in the skill's reference, while in the script it would take a hundred lines.
 
-## Последствия
-- Экран узнаётся по названию работы, разделу «Что делаем» и разметке в коде. Не назвали его сразу: ворота 5 закроются, когда разметка появится.
-- Агент без скилла не видит формат файла, поэтому каждая проверка называет, чего не хватает.
+## Consequences
+- We recognize a screen by the title of the work, the "What we build" section and the markup in the code. If nobody named it at once, gate 5 closes when the markup appears.
+- An agent without the skill does not see the file format, so every check says what is missing.

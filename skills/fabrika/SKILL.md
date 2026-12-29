@@ -8,7 +8,7 @@ description: >-
 
 The human should not have to remember skills, commands or steps. They say "fabrika" and what they want. You find the way.
 
-Always answer in the human's language. Skill names and commands stay as they are. `.df/df` prints Russian: tell the human what it means in their language. Paste an original line only when they have to act on it, with the translation next to it.
+Always answer in the human's language. Skill names and commands stay as they are. `.df/df` prints English: tell the human what it means in their language. Paste an original line only when they have to act on it, with the translation next to it.
 
 ## 1. Question or job?
 

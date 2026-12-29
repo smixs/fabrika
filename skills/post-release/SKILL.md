@@ -33,7 +33,7 @@ Right after it, walk the main path yourself as a user: open, do the main action,
 ## If it got worse
 
 1. People see an error: `.df/df ship back` first, the cause later. Fixing it live takes longer and is riskier.
-2. Make sure it came back: the same main path, the same numbers. If the script printed «ОТКАТ НЕ УДАЛСЯ» (the rollback failed), or there is no previous version, call the human at once, say what people see now and what you suggest.
+2. Make sure it came back: the same main path, the same numbers. If the script printed "THE ROLLBACK FAILED", or there is no previous version, call the human at once, say what people see now and what you suggest.
 3. Find the cause (`diagnosing-bugs`) and fix it as an ordinary change with a test.
 4. Add to `.df/12-watch.md`: when it was noticed, who noticed, how long it lasted. If a person noticed it and not a check, add a check.
 

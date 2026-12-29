@@ -1,19 +1,19 @@
 ------------------------------- MODULE Trail --------------------------------
-(* След агентов: захват задачи на срок, записи с вопросом, потерянный звонок.
+(* The agents' trail: a claim on a task for a limited time, notes with a question, a lost call.
 
-   Действия модели -> код (.df/df):
-     Claim(a)    df claim                       (cmd_claim, под замком файла)
+   Model actions -> code (.df/df):
+     Claim(a)    df claim                       (cmd_claim, under a file lock)
      Release(a)  df release                     (cmd_release)
-     Tick        идёт время; Die: агент умер
-     Start(a)    PreToolUse по файлу задачи     (claim_conflict)
-     Finish(a)   PostToolUse: чей захват сейчас (sync)
+     Tick        time passes; Die: the agent died
+     Start(a)    PreToolUse on the task's file  (claim_conflict)
+     Finish(a)   PostToolUse: whose claim is it (sync)
      Ask         df note --reply                (cmd_note)
-     Call        звонок дошёл или потерялся
-     Answer(a)   df note --answer               (cmd_note), виден через df next
+     Call        the call arrived or got lost
+     Answer(a)   df note --answer               (cmd_note), visible through df next
      Pass        df check                       (open_questions)
 
-   Допущения: одна машина, часы общие; запись под flock неделима; у каждого агента своя рабочая копия.
-   Вне модели: две машины (это доска). *)
+   Assumptions: one machine, a shared clock; a write under flock is atomic; every agent has its own working copy.
+   Outside the model: two machines (that is a board). *)
 EXTENDS Naturals
 
 CONSTANTS MutTwoOwners, MutNoFence, MutCallOnly, MutPassAnyway, MutForever
@@ -60,7 +60,7 @@ Start(x) ==
   /\ x \in alive /\ Holds(x) /\ x \notin busy /\ busy' = busy \cup {x}
   /\ UNCHANGED <<owner, until, now, alive, badWrite, asked, answered, heard, passed, badPass>>
 
-\* Инструмент кончился. Файл уже держит другой: запись не принимаем, она становится долгом.
+\* The tool finished. Someone else already holds the file: we do not accept the write, it becomes a debt.
 Finish(x) ==
   /\ x \in busy /\ busy' = busy \ {x}
   /\ badWrite' = (badWrite \/ (MutNoFence /\ \E y \in Agents \ {x}: Holds(y)))
@@ -70,7 +70,7 @@ Ask ==
   /\ ~asked /\ ~passed /\ "a" \in alive /\ asked' = TRUE /\ \E got \in BOOLEAN: heard' = got
   /\ UNCHANGED <<owner, until, now, alive, busy, badWrite, answered, passed, badPass>>
 
-\* Что видит второй агент в df next
+\* What the second agent sees in df next
 Inbox == asked /\ ~answered /\ (heard \/ ~MutCallOnly)
 
 Answer ==
@@ -90,7 +90,7 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
-\* ------------------------------ Правила ------------------------------
+\* ------------------------------ Rules ------------------------------
 OneOwner           == \A x, y \in Agents: (Holds(x) /\ Holds(y)) => x = y
 OnlyOwnerWrites    == ~badWrite
 UnansweredVisible  == (asked /\ ~answered) => ENABLED Answer

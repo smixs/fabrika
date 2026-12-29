@@ -14,7 +14,7 @@ If you wrote the code, hand the work over and give no hints. If you are the revi
 ## Hand over
 
 1. The candidate is frozen: everything is saved, `.df/df check 9` has passed, and the code doesn't change until the verdict.
-2. Reviewers from strongest to weakest: a model from another family; the same model in a new session; a subagent with a clean context. If the author and the reviewer run in the same program, the script marks the review as weak, «Приёмка слабая». They share blind spots, and the human should know that.
+2. Reviewers from strongest to weakest: a model from another family; the same model in a new session; a subagent with a clean context. If the author and the reviewer run in the same program, the script says "The review is weak". They share blind spots, and the human should know that.
 3. Take the brief from [brief.md](references/brief.md). It holds neither the author's reasoning nor your opinion.
 4. Tell the subagent to write `.df/10-review.md` and run `.df/df check 10` in person: the script takes who accepted from the hook, not from the text.
 

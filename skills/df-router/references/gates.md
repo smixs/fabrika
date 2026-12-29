@@ -34,8 +34,6 @@ Table columns:
 | Finding | Находка | Flag | Флаг |
 | Decision | Решение |  |  |
 
-The script's messages use the Russian name even when your file is in English: find the pair here.
-
 An answer of the human: `Human's answer: "exact words" (word 4)` or `Ответ человека: «дословно» (слово 4)`.
 
 ## 1. Questions, `.df/01-grill.md`
@@ -66,7 +64,7 @@ Short (`feature`): "What we build", "Done when" (a command in backticks), "Quest
 | R1 | An order is charged once | money, retry | `PayOnce!OneCharge` |
 ```
 
-Name the traits in the script's words: money «деньги», access «права доступа», pii (personal data) «чужие данные», webhook «вебхук», queue «очередь», retry «повтор», writers (two writers) «два писателя», states «состояния». `.df/df status` shows which ones it found, in Russian.
+Name the traits in the script's words: money «деньги», access rights «права доступа», personal data «чужие данные», webhook «вебхук», queue «очередь», retry «повтор», two writers «два писателя», states «состояния». `.df/df status` shows which ones it found.
 
 ## 3. TLA+ model, `specs/tla/`
 
@@ -120,7 +118,7 @@ In full (`new`, `data`): the header is filled in; "Rejected options" has a table
 .df/df run restore -- backup restore command
 ```
 
-Short (`feature`): `DEPLOY.md` exists and `checked_at` is no older than a month. A project that is released nowhere and shows no signs of it: the script itself says «не касается» (does not apply).
+Short (`feature`): `DEPLOY.md` exists and `checked_at` is no older than a month. A project that is released nowhere and shows no signs of it: the script itself says "does not apply".
 
 Not releasing at all: `kind: none` and the section "Why no release" with the human's answer and its word number.
 
@@ -190,11 +188,11 @@ What I read, what I ran, how I tried to break it.
 ## Findings
 | # | Score | Finding | Decision |
 |---|---|---|---|
-| 1 | 7 | leaving an empty room gives a minus | fixed, test added |
+| 1 | 7 | leaving an empty room gives a negative number | fixed, test added |
 ## Flags
 | Flag | Decision |
 |---|---|
-| Ф1a2b | legitimate: the function was removed together with its test |
+| F1a2b | legitimate: the function was removed together with its test |
 ```
 
 - The score is (likelihood + impact) / 2; for money, access and personal data it is the impact alone. Above 5 the decision starts with "fixed" and has no "not" in it ("fixed, test added"), the rest stays in the file. If there are no findings, the section holds the single word "none", and what you tried goes above it.
@@ -207,7 +205,7 @@ What I read, what I ran, how I tried to break it.
 1. `git commit`, then `.df/12-watch.md` from section 12: the threshold is decided before the release.
 2. Ask the human. The script needs a clear command: "ship it", "release it", "you can deploy", «выкладывай», «выпускай», «разрешаю выкладку», as the last phrase of their last message. If they wrote something else after it, ask again. The same goes for "my edits" and for skipping a gate. One word allows one version: the code changed, so ask again.
 3. `.df/df ship "their words"`. The script checks gates 1-10 again on what lies there now, releases, waits for `health_url` to respond and compares versions: the new one is visible, the old one is gone. It writes `.df/11-release.md` itself. If it fails, it rolls back by itself.
-4. Bring the previous version back: `.df/df ship back`. The script says «сделан» (done) only when the removed version has disappeared from what `health_url` returns.
+4. Bring the previous version back: `.df/df ship back`. The script says "Rolled back" only when the removed version has disappeared from what `health_url` returns.
 
 ## 12. Watch, `.df/12-watch.md`
 
