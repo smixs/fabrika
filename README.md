@@ -33,7 +33,7 @@ A new product goes through the whole line. A small fix goes straight to code, wi
 ## What it is made of
 
 - **[Runbooks](skills/df-router/references/gates.md)** lead the agent from the first questions to watching the release.
-- **[65 skills](skills)** teach it to design, write, debug, draw screens and ship.
+- **[66 skills](skills)** teach it to design, write, debug, draw screens and ship.
 - **[Hunts](skills/hunt/SKILL.md)** speed up and polish what already works. There are 17 of them, built on prompts by Theo, Tobi Lütke, DHH and Emil Kowalski: the agent measures, fixes one thing at a time and measures again.
 - **[Hooks](bin/df)** check every step. They are one Python file.
 

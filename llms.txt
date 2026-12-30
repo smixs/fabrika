@@ -8,7 +8,9 @@
 - A second agent with a clean context reviews the work.
 - A release needs the human's own words. The factory checks the live version and rolls back a broken one.
 - A mistake that happens twice becomes a check that catches it.
-- Occam keeps the agents' rules short: repeats go, and a rule that a machine can hold becomes a check.
+- Occam keeps the agents' rules short: repeats go, a rule that a machine can hold becomes a check, and the rest is tried blind, with the rule and without it.
+- When the author and the reviewer disagree twice, an arbiter decides: accept, one last round or split.
+- A script finds the greetings, slogans and hidden content on a screen.
 - 17 hunts speed up, clean up and polish a working app, with numbers before and after.
 - A small fix goes straight to code with a test.
 

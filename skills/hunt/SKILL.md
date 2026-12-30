@@ -41,29 +41,33 @@ Open one file and read your hunt's section. If no symptom matches, it's new work
 
 Offer it in one line, with a number: "the main page takes 4 s to load, shall I look for where we lose time?" If you offered it, don't start without their "yes": a hunt takes hours. If they asked for it, start. If they asked for several at once: an agent per hunt, one ranking for all, and no two agents in one file.
 
+## Finding is not fixing
+
+"Find where it's slow" gets a ranking and stops there: the human picks what to fix. "Make it faster" allows fixing. The authors' prompts almost all ask for fixes and PRs, but the human's words come first: asked only to find, cut those lines out of the prompt before you pass it on. Merging into the main branch is the human's either way, unless they said otherwise.
+
 ## The order
 
 1. **Agree on the limit.** How much time and how many agents are fine, what not to touch. If no limit is given, take two hours and two agents and say so.
 2. **Read what was measured before:** the earlier ranking in `docs/hunts/`. Repeating it passes old wins off as new.
-3. **Measure "before"** on real data: three runs, the median. Then bad conditions: a huge volume, a slow network, empty data, a dropped connection.
-4. **Collect the findings.** One line each: where, what it costs now, what it could cost.
+3. **Measure "before"** on real data: three runs are enough to look around, take the median and the worst one. Measure the whole path a person waits for and the step you suspect, separately: a step made ten times faster often moves the path by a few percent. Then bad conditions: a huge volume, a slow network, empty data, a dropped connection. A win you report is measured by the seven questions of the `benchmark-checklist` skill: five runs for each side, taking turns. No "before" number: you have a hypothesis, not a finding.
+4. **Collect the findings.** One line each: where, what it costs now, and the ceiling: how much the whole path wins if this step becomes free. A low ceiling ends the idea before anyone writes code.
 5. **Have another agent try to disprove them.** It looks for proof that the fix isn't needed: the code is called from settings, a build, another project. Only what survives goes to work. Why: whoever found it already believes in it.
 6. **Fix one at a time.** A finding is a separate branch and a separate commit with a test that fails without the fix. It doesn't need gates.
-7. **Measure "after" yourself,** the same way. Believe the worker's number only after your own run. The program's answer must stay the same.
-8. **Keep the ranking** in `docs/hunts/<name>.md` and update it as you go:
+7. **Measure "after" yourself,** the same way, five runs for each side taking turns. Believe the worker's number only after your own run. The program's answer must stay the same.
+8. **Keep the ranking** in `docs/hunts/<name>.md` and update it as you go, with the version and the command of the measurement above the table. Rejected ideas stay in it, or the next hunt tries them again:
 
-| Finding | Before | After | Win | Risk and why | State |
-|---|---|---|---|---|---|
-| repeated permission query | 12 queries | 2 | large | medium: permissions could be stale | waits for a word |
-| statistics after loading | 61 s | 71 s | none | | rejected by measurement |
+| Finding | The step, before → after | The whole path, before → after | Risk and why | State |
+|---|---|---|---|---|
+| repeated permission query | 12 queries → 2 | 900 ms → 610 ms | medium: permissions could be stale | waits for a word |
+| statistics after loading | 61 s → 71 s | | | rejected by measurement |
 
-9. **Stop** after two waves in a row where no finding gave even a tenth of the "before" number, or at the limit. If the first wave was empty, try once more from other angles.
+9. **Stop** after two waves in a row where no finding gave even a tenth of the "before" number, or at the limit. If the first wave was empty, try once more from other angles. "Keep hunting" is said twice at most, whatever the target was.
 
 A small program with one obvious cause doesn't need waves and a second agent: measure, fix, measure, and say so. Deleting a test always needs the second agent.
 
 ## What waits for the human
 
-Money and pricing plans, login and permissions, deleting and moving data, emails to people, closing other people's PRs and issues, the look of a screen. Fix the rest yourself and report it with a number.
+Money and pricing plans, login and permissions, deleting and moving data, emails to people, closing other people's PRs and issues, the look of a screen. If they asked for fixes, do the rest yourself and report it with a number.
 
 ## The report
 
@@ -73,6 +77,7 @@ The ranking table, the best finding first. Then three lines: what wasn't confirm
 
 - I wrote "it got faster" without measuring before the fix. Instead: step 3 before the first edit.
 - I measured on an empty database. Instead: a copy of the real data.
+- I made one query ten times faster and wrote "the app is ten times faster". Instead: the step and the whole path side by side.
 - I put twenty findings into one PR, and because of one all were rolled back. Instead: one at a time.
 - I sped it up with a cache, and a person whose access was removed saw other people's data for another hour. Instead: anything that changes the order of events goes through a model, gate 3.
 - I removed code "without callers", but the build called it. Instead: step 5.

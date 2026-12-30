@@ -55,7 +55,14 @@ Each smell reads *what it is* → *how to fix*; match it against the diff:
 - **Middle Man**: a class or function that mostly just delegates onward. → cut it, call the real target direct.
 - **Refused Bequest**: a subclass or implementer that ignores or overrides most of what it inherits. → drop the inheritance, use composition.
 
-### 4. Spawn both sub-agents in parallel
+### 4. Probe state and queues
+
+When the diff touches states, queues, retries, locks, stored data or background work, both sub-agents answer two probes. "Not applicable" is an answer too, with its reason:
+
+- **Asked against applied.** Compare what the caller asked for with what the system really did after the step, the retry or the recovery. Look for the half that got lost in silence: the message is marked as read, but moving it to the archive failed; the task is confirmed, and only a part of it is done.
+- **One action under two names.** Can the same action look like two different ones: another id after a retry, no link between the request and its answer, the old state written after the new one?
+
+### 5. Spawn both sub-agents in parallel
 
 Issue both sub-agent calls together, in the foreground, and aggregate the reports they return.
 
@@ -64,16 +71,18 @@ Issue both sub-agent calls together, in the foreground, and aggregate the report
 - Both diff commands and the commit list.
 - The list of standards-source files you found in step 3, **plus the smell baseline from step 3** pasted in full (the sub-agent has no other access to it).
 - The brief: "Report, per file/hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file + the rule); and (b) any baseline smell you spot: name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches can be hard, but baseline smells are always judgement calls, and a documented repo standard overrides the baseline. Skip anything tooling enforces."
+- The two probes from step 4, if they apply.
 
 **Spec sub-agent prompt** should include:
 
 - Both diff commands and the commit list.
 - The path or fetched contents of the spec.
+- The two probes from step 4, if they apply.
 - The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding."
 
 If the spec is missing, skip the Spec sub-agent and note this in the final report.
 
-### 5. Aggregate
+### 6. Aggregate
 
 Present the two reports under `## Standards` and `## Spec` headings, verbatim or lightly cleaned. Do **not** merge or rerank findings, because the two axes are deliberately separate (see _Why two axes_).
 

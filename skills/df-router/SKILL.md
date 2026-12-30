@@ -89,7 +89,7 @@ The human corrected the same thing twice, or a review found a familiar kind of b
 
 ## Several agents
 
-Take the task before you start: `.df/df claim T1 'src/pay/*'`. Put facts into the trail and use a message only to call: "see note 14". `.df/df next` says how to call. Details are in the `agent-comms` skill; open it when there is more than one agent.
+Take the task before you start: `.df/df claim T1 'src/pay/*'`. Put facts into the trail and use a message only to call: "see note 14". `.df/df next` says how to call. Details are in the `agent-comms` skill; open it when there is more than one agent, or when the human leaves and the work goes on without them.
 
 ## Pitfalls
 

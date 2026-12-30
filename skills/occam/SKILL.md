@@ -46,7 +46,21 @@ A check that has never been red is not a reason to delete anything.
 
 ## 4. What a machine can't hold
 
-Whether such a line is needed is decided by a run. Give a fresh agent a real task that the line is about, three times with the line and three times without it, and look at what it did, not at what it says. One serious mistake without the line and it stays. No difference in six runs: delete it. The same goes for a shorter wording.
+Whether such a line is needed is decided by a run: a real task that the line is about, three times with the line and three times without it, and a judge who doesn't know which is which. Copy the file, take the line out of the copy (or shorten it), write the task into a file and run:
+
+```sh
+python3 .claude/skills/occam/scripts/trial.py run --file AGENTS.md --without /tmp/short.md --task /tmp/task.md \
+  --agent "claude -p --permission-mode acceptEdits" --check "npm test"
+```
+
+- Every run gets a fresh copy of the project, and your own files stay as they are. What git ignores stays out of the copy, installed packages too: if the check needs them, install them in the same command. New files and environment variables do go to the agent, so a key that lies in one of them goes too.
+- `--agent` is any command that reads the task from stdin and works in the current folder, in Codex `codex exec --sandbox workspace-write -`. Six runs cost six tasks: tell the human first if the task is long.
+- `--check` judges by exit code. When only a reader can judge, leave it out: the script prints which folder to give to a fresh agent and where that agent writes good, bad or serious. Don't give it `key.json`.
+- The task must not mention the line, and the check must be able to fail. "NO DIFFERENCE" on a task the line has nothing to do with proves nothing.
+
+- Lines quoted word for word are removed from the answers, a retelling isn't: a reader who recognizes the rule in an answer says so.
+
+KEEP IT: the line stays. NO DIFFERENCE: the version you tried takes its place, and only that one. You tried a shorter wording? Then the shorter wording stays, nobody has tried it without the line. NOT CLEAR: the output says why, and it's not a reason to delete.
 
 Can't think of a task where the line matters? Say so and ask the human before you delete.
 
@@ -70,4 +84,5 @@ Show the list of deletions before you make them. The human's own wording goes on
 - I deleted a "repeat" and lost the exception that only one copy had. Instead: compare the conditions first.
 - I believed "checked by the linter", and the linter had been off for a month. Instead: see it red.
 - I moved half of the rules into another file and reported a win. Instead: count what a session really opens.
+- I asked the agent whether it needs the rule, and it said no. Instead: look at what it does without the rule.
 - I shortened every line and the agent started to guess. Instead: fewer rules, each one whole.

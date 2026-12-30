@@ -11,14 +11,15 @@ The laws come from Steve Krug ("Don't Make Me Think"). A person doesn't read a s
 ## Before the mockup
 
 1. Ask for an example: "is there a screen you like?". A mockup without one usually gets redone from scratch. If there is no example, show two different sketches, choosing between two is easier than describing in words.
-2. Write in `BRIEF.md`, in one sentence, why the person came here and what they do first. If it doesn't fit into one sentence, these are two screens.
+2. Write in `BRIEF.md`, in one sentence, why the person came here and what they do first. If it doesn't fit into one sentence, these are two screens. What to show for each kind of visit, and what only gets in the way, is in [first-screen.md](references/first-screen.md).
 3. See what the project already has: colors, buttons, spacing. Use them instead of adding new ones.
 4. Build the first screen as a separate file `.df/shots/mock.html` (the product code is still closed), take a shot at 390 and 1440 wide and show it. Don't polish what hasn't been approved yet.
 
 ## Rules
 
 - **The four-second test.** Without scrolling it's clear what this is, what I get and where to click.
-- **Remove half of the words, then half of the rest.** Nobody reads "Welcome" and "in this section you can".
+- **Remove half of the words, then half of the rest.** Nobody reads "Welcome" and "in this section you can". Prices, sizes, deadlines and conditions stay.
+- **One fact, one place:** where the person decides.
 - **One main action per screen.** Two bright buttons force a choice.
 - **A working tool opens as a tool.** The calculator, the list, the table start at the top edge, with no advertising screen above them.
 - **Filter and search** are needed above ten items: up to ten, people find things by eye. Over five rows they are noise.
@@ -45,16 +46,24 @@ Go from left to right and stop when the screen passes the check below. If the pr
 
 ## Check before you show it
 
-1. The shots `before-390.png`, `before-1440.png` and, after the code, `after-390.png` and `after-1440.png` are in `.df/shots/`, and you have opened and looked at them.
-2. The longest name, zero records and a thousand records don't break the screen.
-3. Tab goes through all the buttons, and you can see where you are.
-4. Give the human a live link and one question: "where would you click to ...?". Their "yes" goes into `BRIEF.md`, section "Approval", word for word, with its word number: `Human's answer: "exact words" (word 4)`.
+1. Run the gate on the files you touched, from the project, with the path to this skill's folder. It only reads.
+
+   ```sh
+   python3 .claude/skills/ux/scripts/copy_gate.py src/pages/order.tsx src/styles.css
+   ```
+
+   FIX is a mistake: greetings, slogans, content hidden until a script runs, a field that makes the phone zoom. LOOK is a question for you. In a finished project fix only your screen and name the rest to the human. A clean run doesn't mean a good screen: it can't see who came and why.
+2. The shots `before-390.png`, `before-1440.png` and, after the code, `after-390.png` and `after-1440.png` are in `.df/shots/`, and you have opened and looked at them.
+3. The longest name, zero records and a thousand records don't break the screen.
+4. Tab goes through all the buttons, and you can see where you are.
+5. Give the human a live link and one question: "where would you click to ...?". Their "yes" goes into `BRIEF.md`, section "Approval", word for word, with its word number: `Human's answer: "exact words" (word 4)`.
 
 Write the human's correction into `DESIGN.md` as a rule with a reason. Why: otherwise the next screen repeats the mistake.
 
 ## Pitfalls
 
-- I showed a screen that looks great with three records. With a thousand it fell apart. Instead: check 2.
+- I showed a screen that looks great with three records. With a thousand it fell apart. Instead: check 3.
 - I redid the neighboring screen while I was there. Instead: change the look only where they asked.
 - I put text on the left, a picture on the right and four numbers below, like everyone. Instead: start from what the person does.
+- I replaced water with a widget: tabs and a filter over six items. Instead: if it removes no doubt, leave it out.
 - I sent a long description instead of a link. Instead: a live screen and one question.

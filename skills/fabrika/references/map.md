@@ -19,7 +19,7 @@ Every skill in the factory, by what the human is trying to do. One line each, fo
 | `blast-radius` | step 8: what the change can break elsewhere |
 | `data-migration` | step 8: moves or deletes stored data without losing any |
 | `tdd` | step 9: test first, then code |
-| `acceptance` | step 10: a second agent accepts or returns the work |
+| `acceptance` | step 10: a second agent accepts or returns the work, an arbiter ends the argument |
 | `post-release` | steps 11 and 12: release, rollback, watching the numbers |
 
 ## Something already works and should get better
@@ -27,8 +27,9 @@ Every skill in the factory, by what the human is trying to do. One line each, fo
 | Skill | For |
 |---|---|
 | `hunt` | speed, cost, cleanup, failures, screen: 17 hunts with numbers before and after |
+| `benchmark-checklist` | seven questions to a number before anyone believes it |
 | `learn` | a mistake that happened twice becomes a check |
-| `occam` | the rules agents read: repeats out, what a machine can hold becomes a check |
+| `occam` | the rules agents read: repeats out, what a machine can hold becomes a check, the rest is tried with and without the rule |
 | `diagnosing-bugs` | a bug whose cause is unknown |
 | `maintain-verification-skill` | the project's own checking skill has fallen behind the app |
 | `maintain-formal-verification-skill` | the model has fallen behind the code |
@@ -68,7 +69,7 @@ Every skill in the factory, by what the human is trying to do. One line each, fo
 
 | Skill | For |
 |---|---|
-| `code-review` | a diff against the project's standards and the spec |
+| `code-review` | a diff against the project's standards and the spec, with two probes for states and queues |
 | `interrogate` | several models try to break a change |
 | `security-review` | finds vulnerabilities in code |
 | `security-best-practices` | secure defaults for the language and framework |
@@ -98,7 +99,7 @@ Every skill in the factory, by what the human is trying to do. One line each, fo
 
 | Skill | For |
 |---|---|
-| `agent-comms` | one task list, notes, handing over |
+| `agent-comms` | one task list, notes, handing over, a night without the human |
 | `swarm` | splits work into parallel slices |
 | `arena` | several attempts at one task, best parts merged |
 | `handoff` | a note for the next agent or session |

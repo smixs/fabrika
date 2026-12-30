@@ -24,11 +24,17 @@ Decide the rollback threshold before the release. Why: afterwards you feel sorry
 6. If the data schema changed, check that the previous code works with the new one. Otherwise rolling back the code breaks what worked (`data-migration`).
 7. Ask the human for permission to release. Word it so that someone who hasn't seen the code understands: what changes for people, what can go wrong, how fast we can go back.
 
+### Several pieces at once
+
+Accepted work that lies around goes stale, so release everything that is accepted together. Two conditions: every piece is a commit of its own, and none of them moves data or changes how money is counted. Those go alone, because rolling back the others would drag them along.
+
+If the batch makes things worse, roll all of it back and look for the guilty piece at home: repeat what went wrong on a copy and let `git bisect` walk the commits. Fix it and release the batch again. Only if it can't be repeated at home, release without the suspect: a new set of commits is a new version, with its own review and the human's word.
+
 ## The release
 
 `.df/df ship "their words"`. The script releases, waits for `health_url` to respond, compares the version and rolls back by itself on failure. Don't release by hand around the script: then nobody knows what to return to.
 
-Right after it, walk the main path yourself as a user: open, do the main action, see the result. An answer from `/health` only says that the process is alive.
+Right after it, walk the main path yourself as a user: open, do the main action, see the result. An answer from `/health` only says that the process is alive. Then walk what this release changed, and after it whatever uses the changed code. On the live version run only the checks that change nothing there. There is one exception: when the change is about money, one small real payment that the human agreed to, with its refund. No agreement, no payment: write "the payment was not checked live".
 
 ## If it got worse
 
@@ -55,5 +61,5 @@ If everything is within the threshold, from the same numbers name the slowest or
 
 - I set the threshold after I saw the numbers. Instead: the threshold before `ship`.
 - I checked `/health` and said "everything works", but the login was broken. Instead: walk the main path by hand.
-- I released two pieces of work at once and couldn't tell which one broke things. Instead: one at a time.
+- I released two pieces of work in one commit and couldn't tell which one broke things. Instead: a commit for each piece.
 - There were no visitors, so there were zero errors, and I reported "all good". Instead: say how many requests there were.

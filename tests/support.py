@@ -60,7 +60,7 @@ CFG = "INIT Init\nNEXT Next\nCONSTANT Broken = FALSE\nINVARIANT Limit\n"
 
 @lru_cache(maxsize=1)
 def bare():
-    """The script alone, without the skills folder next to it: test projects do not need copies of 65 skills, test_kit installs them."""
+    """The script alone, without the skills folder next to it: test projects do not need copies of 66 skills, test_kit installs them."""
     storage = tempfile.TemporaryDirectory(); atexit.register(storage.cleanup)
     path = Path(storage.name) / "bin/df"; path.parent.mkdir(); shutil.copyfile(SOURCE, path)
     return path

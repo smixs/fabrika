@@ -1,6 +1,6 @@
 # Whose skills these are and under which license
 
-The kit holds 51 skills by other authors. Each folder has its license file, and the version is pinned by a commit number. Our edits only connect them to the kit: a path to the tasks, the name of a neighbouring skill, the name of a model.
+The kit holds 52 skills by other authors. Each folder has its license file, and the version is pinned by a commit number. Our edits only connect them to the kit: a path to the tasks, the name of a neighbouring skill, the name of a model.
 
 | Skill | Author | Source | Version | License | What we changed |
 |---|---|---|---|---|---|
@@ -8,6 +8,7 @@ The kit holds 51 skills by other authors. Each folder has its license file, and 
 | architect | Lauren Tan, Cursor | [cursor/plugins](https://github.com/cursor/plugins/tree/3f7f415a49/pstack/skills/architect) | 3f7f415a49 | MIT | nothing |
 | arena | Lauren Tan, Cursor | [cursor/plugins](https://github.com/cursor/plugins/tree/3f7f415a49/pstack/skills/arena) | 3f7f415a49 | MIT | links to the kit: SKILL.md |
 | ax | Sergey Shima | [smixs/context-layer](https://github.com/smixs/context-layer/tree/d6f3926b8f/ax) | d6f3926b8f | CC-BY-4.0 | nothing |
+| benchmark-checklist | Lauren Tan, Cursor | [cursor/plugins](https://github.com/cursor/plugins/tree/2f87c854fe/pstack/skills/benchmark-checklist) | 2f87c854fe | MIT | links to the kit: SKILL.md; hidden from the list |
 | better-accessibility | Jakub Krehel | [jakubkrehel/skills](https://github.com/jakubkrehel/skills/tree/0c1a63218b/skills/better-accessibility) | 0c1a63218b | MIT | links to the kit: motion-and-zoom.md, SKILL.md |
 | better-colors | Jakub Krehel | [jakubkrehel/skills](https://github.com/jakubkrehel/skills/tree/0c1a63218b/skills/better-colors) | 0c1a63218b | MIT | nothing |
 | better-interface | Jakub Krehel | [jakubkrehel/skills](https://github.com/jakubkrehel/skills/tree/0c1a63218b/skills/better-interface) | 0c1a63218b | MIT | links to the kit: SKILL.md |
@@ -17,7 +18,7 @@ The kit holds 51 skills by other authors. Each folder has its license file, and 
 | better-writing | Jakub Krehel | [jakubkrehel/skills](https://github.com/jakubkrehel/skills/tree/0c1a63218b/skills/better-writing) | 0c1a63218b | MIT | nothing |
 | blast-radius | Lauren Tan, Cursor | [cursor/plugins](https://github.com/cursor/plugins/tree/3f7f415a49/pstack/skills/blast-radius) | 3f7f415a49 | MIT | links to the kit: SKILL.md |
 | break-ui | Emil Kowalski | [emilkowalski/skills](https://github.com/emilkowalski/skills/tree/3ee2f065be/skills/break-ui) | 3ee2f065be | MIT | hidden from the list |
-| code-review | Matt Pocock | [mattpocock/skills](https://github.com/mattpocock/skills/tree/a4351dd7ce/skills/engineering/code-review) | a4351dd7ce | MIT | links to the kit: SKILL.md |
+| code-review | Matt Pocock | [mattpocock/skills](https://github.com/mattpocock/skills/tree/a4351dd7ce/skills/engineering/code-review) | a4351dd7ce | MIT | links to the kit, step 4 with two probes for state and queues: SKILL.md |
 | codebase-design | Matt Pocock | [mattpocock/skills](https://github.com/mattpocock/skills/tree/a4351dd7ce/skills/engineering/codebase-design) | a4351dd7ce | MIT | nothing |
 | create-formal-verification-skill | Lauren Tan, Cursor | [cursor/plugins](https://github.com/cursor/plugins/tree/3f7f415a49/pstack/skills/create-formal-verification-skill) | 3f7f415a49 | MIT | links to the kit: SKILL.md |
 | create-verification-skill | Lauren Tan, Cursor | [cursor/plugins](https://github.com/cursor/plugins/tree/3f7f415a49/pstack/skills/create-verification-skill) | 3f7f415a49 | MIT | links to the kit: SKILL.md |
