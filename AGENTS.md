@@ -11,7 +11,7 @@ Fabrika is a Dark Factory made of runbooks, skills and hooks: agents write the c
 | words | [GLOSSARY.md](GLOSSARY.md) |
 | skills that go into a project | `skills/` |
 
-- Tests: `cd tests && python3 -B -m unittest test_lock`, the same for the other `test_*.py` files.
+- Tests: `python3 tests/run.py`, all of them in parallel; one group: `python3 tests/run.py test_lock.`.
 - Deliberate breaks: `python3 -B tests/mutants.py R17`. A new rule comes together with its own break.
 - Models: `specs/tla/`, run them in one thread.
 - `bin/df` does not grow: anything new replaces something old.

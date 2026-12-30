@@ -26,8 +26,9 @@ Every skill in the factory, by what the human is trying to do. One line each, fo
 
 | Skill | For |
 |---|---|
-| `hunt` | speed, cost, cleanup, failures, screen: 16 hunts with numbers before and after |
+| `hunt` | speed, cost, cleanup, failures, screen: 17 hunts with numbers before and after |
 | `learn` | a mistake that happened twice becomes a check |
+| `occam` | the rules agents read: repeats out, what a machine can hold becomes a check |
 | `diagnosing-bugs` | a bug whose cause is unknown |
 | `maintain-verification-skill` | the project's own checking skill has fallen behind the app |
 | `maintain-formal-verification-skill` | the model has fallen behind the code |
@@ -118,6 +119,7 @@ Every skill in the factory, by what the human is trying to do. One line each, fo
 - `how` explains what the code does. `why` explains the reasons.
 - `swarm` splits one job into parts. `arena` gives everyone the same job and merges the best.
 - `learn` needs the second occurrence. The first one is a normal fix with a test.
+- `ax` sets up the files agents read. `occam` cuts them when they have grown. `writing-for-agents` words one new instruction.
 
 ## Commands
 

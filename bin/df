@@ -2458,7 +2458,7 @@ def cmd_hook(a):
                 save(pr.state_file, {**{k: st[k] for k in STATE if k in st}, "busy": {**busy(st), who: time.time()}})
         g = pr.gates()
         if ev == "SessionStart":
-            print("A project with the df kit. Just make a small clear change, together with a test: it needs no skills, documents or questions. A new project, a vague request, a data migration, a release: the df-router skill first." if g and g["work"]["type"] == "light" and st["now"] else "A project with development gates. " + ("Writing code is open." if st["now"] else closed_text(pr, g, st)) + " Before working with code, open the df-router skill; a letter, a text or a question does not need it.")
+            print("A project with the df kit. Just make a small clear change, together with a test: it needs no skills, documents or questions. Before you say it's done, run it like a real user and try to break it; show the proof and name what you couldn't verify. A new project, a vague request, a data migration, a release: the df-router skill first." if g and g["work"]["type"] == "light" and st["now"] else "A project with development gates. " + ("Writing code is open." if st["now"] else closed_text(pr, g, st)) + " Before working with code, open the df-router skill; a letter, a text or a question does not need it.")
             if g and g["work"]["type"] != "light":
                 print(env_line())
         elif n:

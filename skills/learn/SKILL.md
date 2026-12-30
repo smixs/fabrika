@@ -10,18 +10,20 @@ The agent of the next session doesn't remember your conversation. The promise "I
 
 ## 1. Find the repetition
 
-One mistake is an accident: fix it with a test and move on. A lesson starts with the second time, otherwise rules pile up faster than they help.
+One mistake is an accident: it gets a test, and that's all. A lesson starts with the second time, otherwise rules pile up faster than they help.
 
 | Where to look | What is there |
 |---|---|
 | `.df/10-review.md`, `.df/archive/*/10-review.md` | review findings: look for one kind of bug in different pieces of work |
 | `.df/df words` | the human's words, in their language: "again", "I asked you", «опять», «я же просил», work they sent back |
-| `git log --oneline -i --grep='fix\|revert\|исправ\|верн'` | repairs of the same file |
+| `git log --oneline -i --grep=fix --grep=revert --grep=исправ --grep=верн` | repairs of the same file |
 | `.df/df flags` | places where a check got weaker |
 
 Name the kind of mistake in one phrase and two cases with evidence: a file and a line, a commit or a word number. If there is no second case, say so: there is no lesson yet.
 
 If the human asks for a rule after one time, do it: that's their decision.
+
+Asked only to look ("what did we learn", "go through the mistakes")? Give the list with the evidence and the check you would add, and stop here: the steps below change files.
 
 ## 2. Find a ready answer
 
@@ -50,7 +52,7 @@ Bring the old mistake back and see the check turn red:
 
 If there is no `.df/df`, break the line by hand, run the check, restore the line. A check that stays green on the old mistake has taught nothing: go back to step 3.
 
-Then run it over the whole code. If it finds more places like this, fix them now: it's the same mistake.
+Then run it over the whole code. If it finds more places like this, fix them now: it's the same mistake. Places that belong to another task go into a list.
 
 ## 5. Remove the extra
 

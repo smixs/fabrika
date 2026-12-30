@@ -16,10 +16,11 @@ Gates protect new work. A hunt searches what already lives: the slow, the expens
 | "it's expensive", "too many requests", "the bill grows" | `cost` | speed.md |
 | "it loads forever on a phone", "a heavy page" | `load` | speed.md |
 | "the checks take half an hour" | `ci` | speed.md |
+| "the tests are green and bugs still get through", "make the checks faster and stronger" | `verify` | speed.md |
 | "the agent thinks for ages", "it's always waiting for something" | `waits` | speed.md |
 | "too much code", "AI junk", "the checks never fail" | `slop` | [cleanup.md](references/cleanup.md) |
 | "could it be simpler?", "delete half of it" | `simplify` | cleanup.md |
-| "the tests are slow and useless" | `tests` | cleanup.md |
+| "half of the tests are useless", "the tests check the implementation" | `tests` | cleanup.md |
 | "a new model is out", "find everything broken" | `broken` | cleanup.md |
 | "issues and PRs have piled up" | `stale` | cleanup.md |
 | "the rules have grown", "the agent doesn't read them" | `context` | cleanup.md |
@@ -58,7 +59,7 @@ Offer it in one line, with a number: "the main page takes 4 s to load, shall I l
 
 9. **Stop** after two waves in a row where no finding gave even a tenth of the "before" number, or at the limit. If the first wave was empty, try once more from other angles.
 
-A small program with one obvious cause doesn't need waves and a second agent: measure, fix, measure, and say so.
+A small program with one obvious cause doesn't need waves and a second agent: measure, fix, measure, and say so. Deleting a test always needs the second agent.
 
 ## What waits for the human
 

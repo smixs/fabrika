@@ -55,6 +55,7 @@ Say the route in one line, so the human can stop you, and go: "Route: hunt for s
 | text polished | interface words: `better-writing`. Docs: `technical-writing` |
 | work checked | `acceptance`, by an agent that did not write it. Holes and leaks: `security-review` |
 | the same mistake never again | `learn` |
+| the agents' rules shorter, "occam" | `occam` |
 | an idea tested or a decision argued | `spar`. A plan questioned in detail: `grilling` |
 | something studied or compared | `be-ambitious`, `research` |
 | several agents at once | `agent-comms` |

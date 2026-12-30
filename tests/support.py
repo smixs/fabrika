@@ -60,7 +60,7 @@ CFG = "INIT Init\nNEXT Next\nCONSTANT Broken = FALSE\nINVARIANT Limit\n"
 
 @lru_cache(maxsize=1)
 def bare():
-    """The script alone, without the skills folder next to it: test projects do not need copies of 64 skills, test_kit installs them."""
+    """The script alone, without the skills folder next to it: test projects do not need copies of 65 skills, test_kit installs them."""
     storage = tempfile.TemporaryDirectory(); atexit.register(storage.cleanup)
     path = Path(storage.name) / "bin/df"; path.parent.mkdir(); shutil.copyfile(SOURCE, path)
     return path
@@ -81,10 +81,12 @@ def kill(p):
     if p.poll() is not None:
         return
     if os.name == "nt":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, check=True)
+        code = subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True).returncode
+        if code not in (0, 128):          # 128: one of the children ended by itself before its turn came
+            raise RuntimeError(f"taskkill: code {code}")
     else:
         os.killpg(p.pid, signal.SIGKILL)
-    p.wait()
+    p.wait(20)
 
 
 def tla_jar():

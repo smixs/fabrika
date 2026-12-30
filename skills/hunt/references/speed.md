@@ -123,6 +123,31 @@ Where to look, in order:
 
 A paid fast machine is money, so the human decides. Tests written to run one after another share files and ports when they run in parallel: separate them first.
 
+## verify
+
+The checks are slow and still let bugs through. Speed and caught bugs are measured together: whoever looks only at speed throws out useful tests. Author unknown:
+
+```text
+Make this repo's verification loop 10x faster while catching more real bugs. Measure a baseline first.
+
+Cut tests that check implementation instead of behavior. Before deleting any, have a second agent try to prove it's needed.
+Speed up what's left: caching, parallel runs, faster linters.
+Write property tests for the rules that must never break, then run the app and click through the main user flows.
+Break the code on purpose to prove the tests catch it.
+
+Don't stop at small wins. Open a PR with before/after numbers, bugs found, and what you still couldn't verify.
+```
+
+Our order, where it differs from the prompt:
+
+1. **Breaks come first.** Before you touch a test, collect at least twenty deliberate breaks: every rule in `INVARIANTS.md` and every bug from the last month of `git log`. Number them, freeze the list and write down which ones the tests catch now. No breaks, no deleting.
+2. **Two things in every line:** the time and the numbers of the breaks caught. Every break caught before an edit is caught after it. The same count is not enough: one lost and one new is a lost one, bring the test back.
+3. **The time by test** and not only the total. Usually a tenth of the tests takes half of the time, and most of it is waiting: real timers, polling, a database built from scratch.
+4. **One finding, one PR.** One bad edit in a common PR rolls back the good ones.
+5. **10x is the direction.** If it came out as one and a half, write "one and a half".
+
+If only the machine in the cloud is slow, take `ci`. If the time is fine and the tests are useless, take `tests` from [cleanup.md](cleanup.md).
+
 ## waits
 
 Where the agents stood idle. By [Theo](https://x.com/theo/status/2136193757372686745):

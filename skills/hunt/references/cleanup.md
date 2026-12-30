@@ -91,4 +91,4 @@ The rules have grown and the agent skips them. By [Lauren Tan](https://youtu.be/
 Audit all unstructured agent-facing text in this repo. And replace as much of it as possible with executable code, types, lints, and tests, and prove empirically what text actually earns its spot in the context window.
 ```
 
-The `ax` skill leads it. A rule that a machine can check becomes a check with a clear refusal text. Remove a line only after an experiment: the same task for a fresh agent with it and without it. The human confirms new lines.
+The `occam` skill leads it: it counts what every session pays, finds the repeats and proves every removal. No agent files yet: `ax`. The human confirms new lines.

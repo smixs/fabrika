@@ -195,7 +195,7 @@ class LockTest(unittest.TestCase):
         repo.hook("UserPromptSubmit", prompt="Go on.", code=0)
         self.assertEqual(self.turn(repo, "git stash -q").returncode, 0)
         self.assertEqual(self.turn(repo, "git stash pop -q").returncode, 0)
-        self.assertEqual(repo.state()["debt"], {})
+        self.assertEqual(repo.state()["debt"], {}); self.assertEqual((repo.root / "result.py").read_text(), "human = 1\n"); self.assertFalse(repo.state().get("authors"), "whoever brought back the human's code is not its author")
 
     def test_stash_keeps_foreign_debt(self):
         repo = Repo(self)
@@ -493,7 +493,7 @@ class LockTest(unittest.TestCase):
             with self.subTest(title=title):
                 repo = Repo(self, title=title)
                 repo.write(".df/01-grill.md", GRILL)
-                repo.write("INVARIANTS.md", (ROOT / "INVARIANTS.md").read_text())
+                repo.write("INVARIANTS.md", (ROOT / "INVARIANTS.md").read_text(encoding="utf-8"))
                 repo.write("docs/adr/0001-decision.md", ADR)
                 repo.df("check", "1", code=0)
                 result = repo.df("check", "2")

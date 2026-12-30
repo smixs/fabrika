@@ -211,6 +211,20 @@ CASES = (
     ("R20", 'not {q["id"], q["old"]} & set', 'not {q["id"]} & set', "AcceptTest.test_update_from_the_russian_version"),
     ("R20", 'said.get(q["old"], "")', '""', "AcceptTest.test_update_from_the_russian_version"),
     ("R20", """, f"\\tворота {n}\\t«{r['quote']}»")""", ",)", "AcceptTest.test_update_from_the_russian_version"),
+    # breaks made at random: the suite of the day let them through
+    ("E", 'if w["type"] == "feature" and since', 'if w["type"] == "feature" or since', "EdgesTest.test_only_a_release_counts_from_the_last_release"),
+    ("E", 'sorted(news - set(st.get("near") or []))]', 'sorted(news)]', "EdgesTest.test_a_hint_is_said_once"),
+    ("E", 'argv[0] in ("help", "-h", "--help")', 'argv[0] not in ("help", "-h", "--help")', "EdgesTest.test_help_is_not_an_error_and_a_typo_is"),
+    ("E", 'me() and environment()[0] != "unknown"', 'me() and environment()[0] == "unknown"', "EdgesTest.test_nobody_answers_their_own_question"),
+    ("E", 'if prog in seen else ""', 'if prog not in seen else ""', "EdgesTest.test_doctor_says_when_the_hook_fired"),
+    ("E", 'if not pr.gates() and git(', 'if not pr.gates() or git(', "EdgesTest.test_undo_without_gates_does_not_ask_for_them"),
+    ("E", '.exists() and not git(pr.root, "ls-files", ".df/gates.json"', '.exists() or not git(pr.root, "ls-files", ".df/gates.json"', "EdgesTest.test_deleted_gates_are_not_a_fresh_project"),
+    ("E", 'or name == "git" and a[1:2] and', 'or name != "git" and a[1:2] and', "EdgesTest.test_reading_is_not_changing_the_code"),
+    ("E", "for m in ok] or [0])", "for m in ok] and [0])", "EdgesTest.test_repeated_break_that_slips_by_is_an_error"),
+    ("E", "keep_ = keep_ or [", "keep_ = keep_ and [", "EdgesTest.test_note_numbers_do_not_start_over_with_new_work"),
+    ("E", "all(a[i + 1:i + 2] and a[i + 1] in READS", "all(a[i + 1:i + 2] or a[i + 1] in READS", "EdgesTest.test_reading_is_not_changing_the_code"),
+    ("E", 'if en in r["trait"].lower() or RU', 'if en not in r["trait"].lower() or RU', "EdgesTest.test_a_rule_covers_only_its_own_trait"),
+    ("E", 'if not human and any(was[f] != "ok"', 'if not human or any(was[f] != "ok"', "LockTest.test_stash_keeps_owner"),
 )
 
 if os.name == "nt":                            # these tests are skipped on the other systems
@@ -228,7 +242,7 @@ if os.name == "nt":                            # these tests are skipped on the 
 
 def run(test, script):
     return subprocess.run(
-        [PYTHON, "-m", "unittest", {"Fla": "test_flags.", "Bre": "test_break.", "Pat": "test_path.", "Acc": "test_accept.", "Any": "test_accept.", "Shi": "test_ship.", "Ret": "test_return.", "Win": "test_windows."}.get(test[:3], "test_lock.") + test],
+        [PYTHON, "-m", "unittest", {"Fla": "test_flags.", "Bre": "test_break.", "Pat": "test_path.", "Acc": "test_accept.", "Any": "test_accept.", "Shi": "test_ship.", "Ret": "test_return.", "Win": "test_windows.", "Edg": "test_edges."}.get(test[:3], "test_lock.") + test],
         cwd=Path(__file__).resolve().parent,
         env={**os.environ, "DF_TEST_BIN": str(script)},
         capture_output=True, encoding="utf-8", timeout=60,

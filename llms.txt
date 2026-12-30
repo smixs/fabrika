@@ -8,7 +8,8 @@
 - A second agent with a clean context reviews the work.
 - A release needs the human's own words. The factory checks the live version and rolls back a broken one.
 - A mistake that happens twice becomes a check that catches it.
-- 16 hunts speed up, clean up and polish a working app, with numbers before and after.
+- Occam keeps the agents' rules short: repeats go, and a rule that a machine can hold becomes a check.
+- 17 hunts speed up, clean up and polish a working app, with numbers before and after.
 - A small fix goes straight to code with a test.
 
 Where to start: say "fabrika" to the agent in any language and ask how it works, how to fit it into an existing project, or how to start from scratch. The front-door skill explains the factory or takes the job: `skills/fabrika/SKILL.md`.

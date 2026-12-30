@@ -10,11 +10,12 @@ from unittest import mock
 from support import ADR, BUG, GRILL, PYTHON, SOURCE, Repo, kill
 from test_accept import TEST, accept, edit
 from test_path import RADIUS, SPEC, TASKS, png, project
-from test_ship import WATCH, WORD, ShipTest
+import test_ship
+from test_ship import WATCH, WORD
 
 
 class ReturnTest(unittest.TestCase):
-    accepted, finish, ship, flags_closed = ShipTest.accepted, ShipTest.finish, ShipTest.ship, ShipTest.flags_closed
+    accepted, finish, ship, flags_closed = (getattr(test_ship.ShipTest, n) for n in ("accepted", "finish", "ship", "flags_closed"))      # the class itself, imported by name, would run its tests twice
 
     def prepared(self, **kw):
         repo = self.accepted(**kw); self.flags_closed(repo); repo.write(".df/12-watch.md", WATCH); return repo

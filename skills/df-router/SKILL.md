@@ -85,7 +85,7 @@ Run the check and write the code in separate calls: the lock looks at what was o
 
 ## The mistake came back
 
-The human corrected the same thing twice, or a review found a familiar kind of bug: open the `learn` skill, it turns the mistake into a check. Before you ask the human anything, look for the answer in `docs/adr/` and `.df/df words`: they may have decided it already.
+The human corrected the same thing twice, or a review found a familiar kind of bug: open the `learn` skill, it turns the mistake into a check. Before you ask the human anything, look for the answer in `docs/adr/` and `.df/df words`: they may have decided it already. The rules have grown and get skipped: the `occam` skill finds the repeats and what a check can hold instead.
 
 ## Several agents
 

@@ -26,10 +26,10 @@ First the new next to the old, then the switch, and the old goes last. Each step
 | 3. Backfill | old rows in batches; write where the new field is empty or differs from the value computed from the old one, and the old one has not changed since you read it | works | stop; nobody reads the new field |
 | 4. Compare | row count, sums, empties, a sample by eye. If it doesn't match, go no further: find the cause and repeat step 3, which also rewrites the wrong rows | works | nothing to undo |
 | 5. Read new | the code reads new, writes both | works | roll the code back |
-| 6. Stop writing old | first drop the "required" constraint on the old field and test an insert on the copy, then the code forgets the field; for a day watch that nobody reads or writes it | works, but the old field falls behind | roll the code back and refill the old field from the new one |
-| 7. Drop old | the field is gone | breaks | only from the backup |
+| 6. Stop writing old | first drop the "required" constraint on the old field and test an insert on the copy, then the code forgets the field; for a day watch that nobody reads or writes it | works, but the old field falls behind | roll the code back and refill the old field from the new one. The new one keeps less (a date instead of a time, one field instead of two)? Then the way back needs the original values: keep them in a side table from step 1, and go on writing them |
+| 7. Drop old | the field is gone | breaks | put only this field back, by the row's key, from the copy made in this step, then refill it as in step 6 before the code reads it again |
 
-Make step 7 a separate piece of work, after at least a week without errors and on the human's word. Why: before it a rollback returns both code and data, after it only the backup can.
+Make step 7 a separate piece of work, after at least a week without errors and on the human's word. Right before it copy the old field with the row's key into a side table or a file and try to put it back on the copy of the database. Don't count on restoring the whole backup over a live database: it erases everything people wrote after it was taken. The copy is already behind: rows added or changed since step 6 get the old field from the new one, and where that's impossible, tell the human which rows. Why: before this step a rollback returns both code and data, after it only that copy can.
 
 If the app can be down and the rehearsal took less than ten minutes, stop it, take a backup, migrate, compare, start. If it doesn't match, restore the backup and start the previous version. Tell the human in advance how many minutes it will be down.
 
@@ -41,7 +41,7 @@ If the app can be down and the rehearsal took less than ten minutes, stop it, ta
 
 ## Deleting data
 
-Mark the rows as deleted and hide them, then erase in a separate step later. Before erasing, show the human the number of rows and five examples and wait for their word. Run the delete condition as `SELECT count(*)` first.
+Run the delete condition as `SELECT count(*)` first. Show the human the number of rows and five examples and wait for their word before you touch anything: for a customer a hidden record is already gone. Then mark the rows as deleted and hide them, and erase in a separate step later. Right before erasing, take a fresh backup and save apart every row that will go, together with the linked ones a cascade takes (orders of a customer, files of an order), then try to put them all back on the copy of the database. Erase in one transaction that locks these rows and first compares the whole set, cascade included, with what you saved: something new has appeared, stop and save again.
 
 ## Pitfalls
 
