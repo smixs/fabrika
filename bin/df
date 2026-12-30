@@ -1557,7 +1557,7 @@ def cmd_init(a):
     top = git(Path.cwd(), "rev-parse", "--show-toplevel", ok=True)
     if not top:
         raise Stop("there is no git here. First: git init")
-    if not git(top, "rev-parse", "HEAD", ok=True):
+    if not git(top, "rev-parse", "--verify", "HEAD", ok=True):          # without --verify git answers "HEAD" and an error
         raise Stop("git has no commits yet. First: git commit --allow-empty -m start")
     pr = Project(top, Path(top) / ".git")
     with pr.lock():

@@ -19,6 +19,13 @@ class EdgesTest(unittest.TestCase):
             with self.subTest(args):
                 repo.df(*args, code=code, message="development gates")
 
+    def test_a_folder_without_commits_gets_one_step_and_nothing_else(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            go = lambda: subprocess.run([PYTHON, os.environ.get("DF_TEST_BIN") or str(SOURCE), "init"], cwd=tmp, env={**os.environ, "PWD": tmp}, capture_output=True, encoding="utf-8")
+            r = go(); self.assertEqual((r.returncode, "First: git init" in r.stderr), (1, True), r.stderr); git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+            subprocess.run(["git", "init", "-q"], cwd=tmp, check=True); r = go(); self.assertEqual((r.returncode, "First: git commit --allow-empty -m start" in r.stderr, os.listdir(tmp)), (1, True, [".git"]), r.stderr)
+            subprocess.run([*git, "commit", "--allow-empty", "-qm", "start"], cwd=tmp, check=True); r = go(); self.assertEqual(r.returncode, 0, r.stderr); self.assertTrue(Path(tmp, ".df/df").exists())
+
     def test_doctor_says_when_the_hook_fired(self):
         repo = Repo(self); (repo.shared / "alive.json").unlink(missing_ok=True)
         self.assertIn("NO     claude: the hook fires here", repo.df("doctor").stdout)          # nothing fired yet: an answer, not a crash

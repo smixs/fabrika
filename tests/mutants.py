@@ -225,6 +225,7 @@ CASES = (
     ("E", "all(a[i + 1:i + 2] and a[i + 1] in READS", "all(a[i + 1:i + 2] or a[i + 1] in READS", "EdgesTest.test_reading_is_not_changing_the_code"),
     ("E", 'if en in r["trait"].lower() or RU', 'if en not in r["trait"].lower() or RU', "EdgesTest.test_a_rule_covers_only_its_own_trait"),
     ("E", 'if not human and any(was[f] != "ok"', 'if not human or any(was[f] != "ok"', "LockTest.test_stash_keeps_owner"),
+    ("E", 'git(top, "rev-parse", "--verify", "HEAD", ok=True)', 'git(top, "rev-parse", "HEAD", ok=True)', "EdgesTest.test_a_folder_without_commits_gets_one_step_and_nothing_else"),
 )
 
 if os.name == "nt":                            # these tests are skipped on the other systems
