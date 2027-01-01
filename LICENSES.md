@@ -62,7 +62,7 @@ The kit holds 52 skills by other authors. Each folder has its license file, and 
 - The red flags in `bin/df` and the table of tricks in `tests/test_flags.py`: the ideas and some of the cases come from [smixs/code-quality](https://github.com/smixs/code-quality), MIT, by Sergey Shima. The code is our own.
 - `acceptance`: rewritten from the acceptance skill in [smixs/code-quality](https://github.com/smixs/code-quality), MIT, by Sergey Shima.
 - `ux`: the laws come from Steve Krug's book “Don't Make Me Think”, the text is our own.
-- `hunt`: the original prompts are quoted, each with its author's name and a link next to it.
+- `hunt`: the original prompts are quoted, each with its author's name and a link next to it. Several ideas in `checks` are retold in our own words from Gary Basin's CI guide, named and linked there.
 
 ## Left out
 

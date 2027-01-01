@@ -50,6 +50,7 @@ Say the route in one line, so the human can stop you, and go: "Route: hunt for s
 | a bug fixed | small and clear: fix it with a test. Cause unknown: `diagnosing-bugs` |
 | a feature or a change | write it with a test. Many parts: `df-router` decides |
 | it faster, cheaper, lighter | `hunt`, speed |
+| checks that run faster or catch more, useless tests thrown out | `hunt`, checks |
 | code cleaned up, simpler, less junk | `hunt`, cleanup |
 | a screen polished | `hunt`, screen. One new or unclear screen: `ux` |
 | text polished | interface words: `better-writing`. Docs: `technical-writing` |

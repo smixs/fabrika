@@ -26,7 +26,7 @@ Every skill in the factory, by what the human is trying to do. One line each, fo
 
 | Skill | For |
 |---|---|
-| `hunt` | speed, cost, cleanup, failures, screen: 17 hunts with numbers before and after |
+| `hunt` | speed, cost, checks, cleanup, failures, screen: 15 hunts with numbers before and after |
 | `benchmark-checklist` | seven questions to a number before anyone believes it |
 | `learn` | a mistake that happened twice becomes a check |
 | `occam` | the rules agents read: repeats out, what a machine can hold becomes a check, the rest is tried with and without the rule |

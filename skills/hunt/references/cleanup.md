@@ -40,28 +40,6 @@ could this be simpler?
 - Fewer lines doesn't mean lines glued together. Count concepts, files and dependencies, and code moved to another module counts too. Lines saved on tests and error handling don't count.
 - If behavior changed even in one place, that is a separate item and the human's word.
 
-## tests
-
-By [Theo](https://x.com/theo/status/2136193767246094538):
-
-```text
-The tests in this repo are slow, flaky and full of junk. I want a purge. I bet half of them could go and nobody would notice.
-
-Get a baseline first: total test time, CI wall time and how often CI fails for no good reason. Run the full suite 10 times to catch the flakes.
-
-After that, I want you to hunt through all the CI failures we've had in real PRs and my own agent use locally over the last 30 days. Find tests that actually caught mistakes or prevented regressions. Flag those as "good tests"
-
-Then mark remaining tests as keep, trim or delete. Delete tests that can't fail, repeat what the types already prove, test the framework instead of our code or check that a removed feature is still gone (yes those really exist).
-
-Don't come back until you have one PR with before and after numbers. If CI wall time didn't drop, find out what's holding it up and fix that too.
-```
-
-- For a large suite three runs are enough to catch the flakes. The time you report is still measured by the five runs of step 7.
-- Report in pairs: the test to delete and the test that stays instead of it. Write down which condition each one guards: different conditions, keep both. The same: bring back a real bug in a copy without the first one, and the second must turn red.
-- A test that has never failed is not a useless test.
-- Fix a flaky test first. It often catches a real race.
-- Deleting tests raises flags in `.df/df flags`. That's how it should be: the reviewer answers each one.
-
 ## broken
 
 A new model or a big update is out. By [Alex Albert](https://aiforui.dev/prompts):

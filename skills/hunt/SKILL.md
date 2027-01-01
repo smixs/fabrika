@@ -1,7 +1,7 @@
 ---
 name: hunt
 description: >-
-  Finds what is slow, costly, needless or broken in working code and proves it with numbers. Use before touching the code when something that works should get better, even one slow report, page or script: "make it faster", "why is it so slow", "why is the report / page / script / build slow", "why is it so expensive", "too much code", "throw out useless tests", "find everything broken", "check how it behaves when things fail", "polish it", "ускорь", "почему медленно", "почему так дорого", "слишком много кода", "выкинь бесполезные тесты", "найди всё сломанное", "проверь, как ведёт себя при сбоях", "вышла новая модель, пройди весь проект", "сделай аудит мусора", "экран прыгает", "отполируй", or a request for a "10x" prompt. Do NOT use for a new feature, one reported bug (diagnosing-bugs) or one named screen (ux).
+  Finds what is slow, costly, needless or broken in working code and proves it with numbers. Use before touching the code when something that works should get better, even one slow report, page or script: "make it faster", "why is it so slow", "why is the report / page / script / build / CI slow", "why is it so expensive", "too much code", "throw out useless tests", "find everything broken", "check how it behaves when things fail", "polish it", "ускорь", "почему медленно", "почему так дорого", "слишком много кода", "выкинь бесполезные тесты", "найди всё сломанное", "проверь, как ведёт себя при сбоях", "вышла новая модель, пройди весь проект", "сделай аудит мусора", "экран прыгает", "отполируй", or a request for a "10x" prompt. Do NOT use for a new feature, one reported bug (diagnosing-bugs) or one named screen (ux).
 ---
 
 # The hunt
@@ -15,12 +15,10 @@ Gates protect new work. A hunt searches what already lives: the slow, the expens
 | "it's slow", "make it several times faster" | `10x` | [speed.md](references/speed.md) |
 | "it's expensive", "too many requests", "the bill grows" | `cost` | speed.md |
 | "it loads forever on a phone", "a heavy page" | `load` | speed.md |
-| "the checks take half an hour" | `ci` | speed.md |
-| "the tests are green and bugs still get through", "make the checks faster and stronger" | `verify` | speed.md |
+| "the checks take half an hour", "green, and bugs still get through", "the checks never fail", "half of the tests are useless", "the tests check the implementation" | `checks` | [checks.md](references/checks.md) |
 | "the agent thinks for ages", "it's always waiting for something" | `waits` | speed.md |
-| "too much code", "AI junk", "the checks never fail" | `slop` | [cleanup.md](references/cleanup.md) |
+| "too much code", "AI junk" | `slop` | [cleanup.md](references/cleanup.md) |
 | "could it be simpler?", "delete half of it" | `simplify` | cleanup.md |
-| "half of the tests are useless", "the tests check the implementation" | `tests` | cleanup.md |
 | "a new model is out", "find everything broken" | `broken` | cleanup.md |
 | "issues and PRs have piled up" | `stale` | cleanup.md |
 | "the rules have grown", "the agent doesn't read them" | `context` | cleanup.md |

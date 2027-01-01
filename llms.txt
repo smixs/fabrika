@@ -11,7 +11,7 @@
 - Occam keeps the agents' rules short: repeats go, a rule that a machine can hold becomes a check, and the rest is tried blind, with the rule and without it.
 - When the author and the reviewer disagree twice, an arbiter decides: accept, one last round or split.
 - A script finds the greetings, slogans and hidden content on a screen.
-- 17 hunts speed up, clean up and polish a working app, with numbers before and after.
+- 15 hunts speed up, clean up and polish a working app, with numbers before and after.
 - A small fix goes straight to code with a test.
 
 Where to start: say "fabrika" to the agent in any language and ask how it works, how to fit it into an existing project, or how to start from scratch. The front-door skill explains the factory or takes the job: `skills/fabrika/SKILL.md`.
