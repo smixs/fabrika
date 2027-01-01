@@ -57,7 +57,7 @@ python3 .claude/skills/occam/scripts/trial.py run --file AGENTS.md --without /tm
 - `--agent` is any command that reads the task from stdin and works in the current folder, in Codex `codex exec --sandbox workspace-write -`. Six runs cost six tasks: tell the human first if the task is long.
 - `--check` judges by exit code. When only a reader can judge, leave it out: the script prints which folder to give to a fresh agent and where that agent writes good, bad or serious. Don't give it `key.json`.
 - The task must not mention the line, and the check must be able to fail. "NO DIFFERENCE" on a task the line has nothing to do with proves nothing.
-
+- The copy has the files but not the history: the old commits would show the line to the side that runs without it. A line about `git log` can't be tried this way.
 - Lines quoted word for word are removed from the answers, a retelling isn't: a reader who recognizes the rule in an answer says so.
 
 KEEP IT: the line stays. NO DIFFERENCE: the version you tried takes its place, and only that one. You tried a shorter wording? Then the shorter wording stays, nobody has tried it without the line. NOT CLEAR: the output says why, and it's not a reason to delete.
