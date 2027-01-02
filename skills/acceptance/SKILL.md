@@ -54,6 +54,8 @@ Run the checks of the code that was touched. The full suite on every round isn't
 
 A finding is something you can repeat: what went in, what came out, what was promised, the file and the line. "I would have done it differently" with no broken promise is not a finding.
 
+"Not sure" is an answer too. Couldn't check something? Don't guess a number: write `not sure` as the score and, as the decision, what was missing (a key, a machine, real data). It counts neither as accepted nor as a finding: the author gets nothing to fix, and `.df/df check 10` stays closed until somebody gets what was missing and checks. It doesn't prove an earlier finding wrong either.
+
 Money, access and data: the score is the impact, and rarity doesn't lower it. Everything else: the score is (likelihood + impact) / 2, both from 1 to 10. Likelihood: 2 needs a rare coincidence, 5 happens within a month, 9 happens to everyone. Impact: 2 is ugly, 5 costs a person time, 9 costs them money or data.
 
 | Score | Decision |
@@ -75,7 +77,7 @@ A third round of the same argument won't end it. Call an arbiter: a fresh agent,
 | **one last round** | a short list that needs no new mechanism | the list is closed: nothing is added to it except what the fix itself breaks. Not fixed: split |
 | **split** | the idea is broken, or the finished part is held up by the unfinished one | the finished part, without the rest, is a new version: it gets its own review. The rest goes back to the spec as a new task |
 
-"I couldn't check it" doesn't mean the finding is wrong: name what was missing (a key, a machine, real data) and leave it open. The arbiter has no special rights: whatever must always be returned (see "A finding") is returned here too, and every flag gets its answer.
+The arbiter has no special rights: whatever must always be returned (see "A finding") is returned here too, and every flag gets its answer.
 
 ## Not evidence
 

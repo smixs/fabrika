@@ -5,7 +5,7 @@
 It is called by the human, the agent, the hooks of Claude Code and Codex, the git hook and CI.
 The rules in words are in INVARIANTS.md, the model in specs/tla, what we do not hold in LIMITS.md.
 """
-import contextlib, datetime, fnmatch, getopt, hashlib, json, os, re, shlex, shutil, subprocess, sys, time
+import contextlib, copy, datetime, fnmatch, functools, getopt, hashlib, json, os, re, shlex, shutil, subprocess, sys, time
 from pathlib import Path
 
 VERSION = "0.1.0"
@@ -193,7 +193,11 @@ class Project:
         c = self.common / "config"
         return hashlib.sha256 if c.exists() and re.search(r"objectformat\s*=\s*sha256", c.read_text(errors="replace"), re.I) else hashlib.sha1
 
+    tip, odd = "", None                        # a commit to read instead of the folder, and its programs without a familiar extension
+
     def text(self, rel):
+        if self.tip:
+            return show(self, f"{self.tip}:{rel}")
         try:
             return (self.root / rel).read_text(errors="replace")
         except OSError:
@@ -207,7 +211,7 @@ def seal(g):
     return sha(json.dumps({k: v for k, v in g.items() if k != "seal"}, ensure_ascii=False, sort_keys=True))
 
 
-def is_code(f, root=None):
+def is_code(f, root=None, odd=None):
     """True is code, False is not code, None is unknown (we let it through and say so in one line)."""
     if f in GUARDED:
         return True
@@ -221,6 +225,8 @@ def is_code(f, root=None):
         return True                            # an interface image, a data migration
     if ext in TEXT_EXT or name.lower().startswith(("license", "readme", "changelog", "authors", "notice", "copying")):
         return False
+    if odd is not None:
+        return f in odd or None
     try:
         q = Path(root or ".") / f; s = os.lstat(q)
         if s.st_mode & 0o170000 in (0o120000, 0o040000) or s.st_mode & 0o100 and s.st_mode & 0o170000 == 0o100000:
@@ -410,13 +416,13 @@ def loose(pr):
 
 
 def code_changes(pr, base, hidden=False):
-    """Code changed since base: {file: added lines}. base "--cached": what is being saved to git. hidden: also look for code hidden in a text file."""
-    out, f, texts, old = {}, None, {}, loose(pr) if base != "--cached" else ()
+    """Code changed since base: {file: added lines}. base "--cached": what is being saved to git, "commit..commit" together with pr.tip: what is being pushed. hidden: also look for code hidden in a text file."""
+    out, f, texts, old = {}, None, {}, loose(pr) if base != "--cached" and not pr.tip else ()
     diff = git(pr.root, "-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", base, "--", ok=True) if base else ""
     def start(f):
         if f in GUARDED or f in old:
             return None                        # it lay here before the work started
-        if is_code(f, pr.root):
+        if is_code(f, pr.root, pr.odd):
             out.setdefault(f, ""); return f
         texts[f] = 1
         return None
@@ -437,7 +443,7 @@ def code_changes(pr, base, hidden=False):
                 start(x)
         elif f and not head and line.startswith("+"):
             out[f] += line[1:] + "\n"
-    for x in names(pr, "ls-files", "-oz", "--exclude-per-directory=.gitignore") if base != "--cached" else ():
+    for x in names(pr, "ls-files", "-oz", "--exclude-per-directory=.gitignore") if base != "--cached" and not pr.tip else ():
         if start(x):
             q = pr.root / x; out[x] = q.read_text(errors="replace")[:2_000_000] if q.is_file() else ""
     if hidden and texts:                       # a .txt that is run or included is code
@@ -469,13 +475,39 @@ def code_traits(pr, g, ch=None):
     return sorted(t) + [files_key(pr, ch)]
 
 
+def show(pr, what):
+    return git(pr.root, "show", what, ok=True, raw=True).decode(errors="replace").replace("\r\n", "\n")
+
+
 def unaccepted(pr, g, ch, base, all_=False):
     """Critical code that nobody has accepted in this form. all_: any code."""
     seen, view = {}, {"work": {**g["work"], "base": base}}
-    text = pr.text if base != "--cached" else lambda f: git(pr.root, "show", ":" + f, ok=True, raw=True).decode(errors="replace").replace("\r\n", "\n")
-    for w in [*(load(p) for p in sorted((pr.df / "archive").glob("*/gates.json"))), g]:
+    text = pr.text if base != "--cached" else lambda f: show(pr, ":" + f)
+    for w in [*(map(load, sorted((pr.df / "archive").glob("*/gates.json"))) if not pr.tip else (load_str(show(pr, f"{pr.tip}:{f}")) for f in names(pr, "ls-tree", "-rz", "--name-only", pr.tip, ".df/archive/") if f.endswith("/gates.json"))), g]:
         seen.update((w or {}).get("gates", {}).get("10", {}).get("files", {}))
     return [f for f in sorted(ch) if seen.get(f) != sha(text(f)) and (all_ or CRITICAL & set(code_traits(pr, view, {f: ch[f]})))]
+
+
+def pushed(pr, remote, lines):
+    """Critical code in this push that nobody has accepted: [(file, what the server has, the commit)]. Like CI, we look at what the server will get: the code, the exceptions and the reviews of the commit, not of the folder.
+    In a draft branch we ask only about what is new both there and next to the main branch: what came from the main branch or was already let out is not asked about again."""
+    run = functools.lru_cache(None)(lambda *x: git(pr.root, *x, ok=True)); find = lambda x: run("rev-parse", "--verify", "-q", x + "^{commit}")
+    ref, out = f"refs/remotes/{next((x for x in run('remote').split() if remote in run('remote', 'get-url', '--push', '--all', x).split()), remote)}/", []      # git push <address> is the same server
+    have = run("for-each-ref", "--format=%(refname)", ref).split(); known = [run("symbolic-ref", "-q", ref + "HEAD"), ref + "main", ref + "master"]; main = [x for x in known if x in have][:1]
+    start = [x for x in [(pr.shared / "start").read_text().strip()] if find(x)] if (pr.shared / "start").exists() else []
+
+    @functools.lru_cache(None)
+    def judge(base, tip):
+        at = copy.copy(pr); at.tip = tip; grep = git(pr.root, "grep", "-nzIe", "^#!", tip, ok=True, raw=True).decode(errors="surrogateescape")
+        at.odd = {x.split("\t", 1)[1] for x in names(pr, "ls-tree", "-rz", tip) if x[:6] in ("120000", "160000", "100755")} | set(re.findall(rf"^{tip}:([^\x00]+)\x001[\x00:]", grep, re.M))
+        return unaccepted(at, {"work": {}, **load_str(at.text(".df/gates.json"))}, code_changes(at, f"{base}..{tip}"), f"{base}..{tip}")
+
+    for _, new, to, was in (x.rsplit(" ", 3) for x in lines if x.count(" ") > 2):
+        if tip := find(new):                   # otherwise a branch is being deleted
+            old = find(was); draft = to.replace("refs/heads/", ref) not in known; fork = lambda x: x and run("merge-base", tip, x) or x or run("hash-object", "-t", "tree", "/dev/null")      # a history of its own is compared as it is
+            bases = [old] * bool(old and draft) + [fork(x) for x in ([old] if old and not draft else main or start or [""])]; late = [judge(x, tip) for x in bases]
+            out += [(f, bases, tip) for f in late[0] if f in late[-1]]
+    return out
 
 
 def work_traits(pr, g, from_code):
@@ -752,7 +784,7 @@ def first_closed(pr, g, from_code, upto=max(LOCK)):
 
 # ---------------------------------------------------------------- reading the gate files
 
-RU = dict(x.split("=") for x in "What we build=Что делаем|Done when=Готово, когда|Question=Вопрос человеку|Open=Открыто|Rejected=Отвергнуто|Consequences=Последствия|Why no release=Почему не выкладываем|Rejected options=Отвергнутые варианты|Approval=Согласие|Not doing=Не делаем|On failure=При отказе|Flags=Флаги|Findings=Находки|Threshold=Порог|Action=Что делаю|#=№|rule=правило|trait=признак|check=проверка|property=свойство|task=задача|done=готово|after=после|place=место|how=чем|score=балл|finding=находка|decision=решение|flag=флаг|money=деньги|access rights=права доступа|personal data=чужие данные|webhook=вебхук|queue=очередь|retry=повтор|two writers=два писателя|states=состояния|questions=гриллинг|context=контекст|TLA+ model=модель TLA+|hosting=серверы|mockup=макет|spec=спецификация|tasks=задачи|code=код|review=приёмка|release=выкладка|watch=наблюдение".split("|"))      # gate papers and words may be in either language
+RU = dict(x.split("=") for x in "What we build=Что делаем|Done when=Готово, когда|Question=Вопрос человеку|Open=Открыто|Rejected=Отвергнуто|Consequences=Последствия|Why no release=Почему не выкладываем|Rejected options=Отвергнутые варианты|Approval=Согласие|Not doing=Не делаем|On failure=При отказе|Flags=Флаги|Findings=Находки|Threshold=Порог|Action=Что делаю|#=№|rule=правило|trait=признак|check=проверка|property=свойство|task=задача|done=готово|after=после|place=место|how=чем|score=балл|not sure=не уверен|finding=находка|decision=решение|flag=флаг|money=деньги|access rights=права доступа|personal data=чужие данные|webhook=вебхук|queue=очередь|retry=повтор|two writers=два писателя|states=состояния|questions=гриллинг|context=контекст|TLA+ model=модель TLA+|hosting=серверы|mockup=макет|spec=спецификация|tasks=задачи|code=код|review=приёмка|release=выкладка|watch=наблюдение".split("|"))      # gate papers and words may be in either language
 def section(text, title):
     found = re.findall(rf"^##+ *(?:{re.escape(title).replace('Open', 'Open(?! [a-z]+ )')}|{RU.get(title, title)})[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S | re.I)      # the section is written twice, perhaps in two languages: we read both
     return re.sub(r"<!--.*?-->", "", "\n".join(found), flags=re.S).strip()
@@ -1132,10 +1164,12 @@ def check10(pr, g, m, ci):
     said = {r["flag"]: r["decision"] for r in rows(section(t, "Flags"), "flag", "decision")}
     e += [f"flag {q['id']} is open, {flag_text(q)}. The reviewer writes “legitimate: why” in “Flags” or returns the work" for q in flags if not re.match(r"(?:законно|legit\w*)\W+\S.{14,}", said.get(q["id"], said.get(q["old"], "")), re.I)]
     found = section(t, "Findings"); fs = rows(found, "score", "finding", "decision")
-    if not fs and not re.fullmatch(r"[-*\s]*(?:находок |замечаний )?(?:нет|none|no findings)(?: находок| замечаний)?[\s.]*", found, re.I) or len(table(found)) - 1 > len(fs):      # a row we could not read is not lost
+    if not fs and not re.fullmatch(r"[-*\s]*(?:находок |замечаний )?(?:нет|none|no findings)(?: находок| замечаний)?[\s.]*", found, re.I) or len(table(found)) - 1 > len(fs) or re.search(r"^\s*\|(?:.*\n)+?(?!\s*\|).*\|", found, re.M):      # a row we could not read is not lost
         e.append(f"{f}: “Findings” holds one table #, Score, Finding, Decision or the single word “none”; explanations go above it. Write a | inside a row as \\|")
     for r in fs:
-        if not re.fullmatch(r"\d+(?:[.,]\d)?", r["score"]) or float(r["score"].replace(",", ".")) > 5 and not re.match(r"(?:исправлен|fixed)(?!.*(?:\bне\b|" + NOT + "))", r["decision"], re.I) or len(r["decision"]) < 3:
+        if re.sub(r"[\s*_`]+", " ", r["score"]).strip().lower().startswith(("not sure", RU["not sure"])):
+            e.append(f"{f}: “{r['finding'][:50]}”: the reviewer is not sure. This is neither accepted nor a finding: get what was missing ({r['decision'][:80] or 'the line does not name it'}) and check again, or tell the human about it")
+        elif not re.fullmatch(r"\d+(?:[.,]\d)?", r["score"]) or float(r["score"].replace(",", ".")) > 5 and not re.match(r"(?:исправлен|fixed)(?!.*(?:\bне\b|" + NOT + "))", r["decision"], re.I) or len(r["decision"]) < 3:
             e.append(f"{f}: “{r['finding'][:50]}”: the score is 1 to 10, above 5 the only decision is “fixed”")
     if gate_state(pr, g, 10, from_code)[0] == "passed":      # already accepted: anyone may check it again
         g["accepted"] = {x: g["gates"]["10"][x] for x in ("by", "weak") if x in g["gates"]["10"]}
@@ -1335,7 +1369,7 @@ HOWTO = {   # (the fastest way when in full; when short)
 
 LIGHT = {"big": f"The change is already over {BIG} lines: save what is ready and do the rest as a separate part. A new project, a data migration and a release go through the df-router skill.",
          "money": """The change touches money, access or personal data: git will not save it until a fresh agent has accepted the code. When the tests are green, start one subagent. Send it, word for word, the human's request and answers, the path to the project and the text below, without your own reasoning.
-“You are accepting work that someone else wrote. Do not change the code, try things on a copy in a temporary folder. First write down what you expect from the request and the README, and only then open the changes. Run the real program and try to break it: empty, zero, a negative number, too long, twice in a row, two at once, the connection dropped halfway, someone else's number. Check that the earlier commands answer as before. A finding is only something you can repeat: what went in, what came out, what was promised. Score it from 1 to 10 by its consequences: rarity does not lower it. At least 6: money or data is lost; it was saved, but the human saw an error or nothing; the program silently chose one of two contradictory values. Keep it to about ten runs. If there is a finding of 6 or more, return the work to the author and check that finding again after the fix. Then write .df/10-review.md: a section “## Findings” with the table “| # | Score | Finding | Decision |” or the single word “none”, and a section “## Done when” that lists commands in backticks which prove the main thing and end by themselves with code 0. Then run .df/df check 10 in the project.”
+“You are accepting work that someone else wrote. Do not change the code, try things on a copy in a temporary folder. First write down what you expect from the request and the README, and only then open the changes. Run the real program and try to break it: empty, zero, a negative number, too long, twice in a row, two at once, the connection dropped halfway, someone else's number. Check that the earlier commands answer as before. A finding is only something you can repeat: what went in, what came out, what was promised. Score it from 1 to 10 by its consequences: rarity does not lower it. Could not check something? Do not guess: the score is “not sure”, and the decision says what was missing. At least 6: money or data is lost; it was saved, but the human saw an error or nothing; the program silently chose one of two contradictory values. Keep it to about ten runs. If there is a finding of 6 or more, return the work to the author and check that finding again after the fix. Then write .df/10-review.md: a section “## Findings” with the table “| # | Score | Finding | Decision |” or, when there is no finding and nothing you are not sure about, the single word “none”, and a section “## Done when” that lists commands in backticks which prove the main thing and end by themselves with code 0. Then run .df/df check 10 in the project.”
 Tell the human about small findings in one line and do not fix them. If you change the code after the review, a new one is needed."""}
 
 
@@ -1433,12 +1467,14 @@ def hooks_alive(pr):
 
 GIT_HOOK = """#!/bin/sh
 # df: gates. The project's previous hook lies next to this one as {name}.before-df and runs after it.
-here="$(git rev-parse --path-format=absolute --git-common-dir)"
-if [ -f "$here/df/df" ]; then {python} "$here/df/df" git {name} </dev/null || exit 1
+here="$(git rev-parse --path-format=absolute --git-common-dir)"; sent="$([ {name} = pre-commit ] || cat)"
+if [ -f "$here/df/df" ]; then {python} "$here/df/df" git {name} "$@" <<SENT || exit 1
+$sent
+SENT
 else echo "The df kit was deleted: git checkout -- .df && .df/df update" >&2; exit 1; fi
 # df: end
 old="$(git rev-parse --path-format=absolute --git-common-dir)/hooks/{name}.before-df"
-if [ -x "$old" ]; then exec "$old" "$@"; fi
+if [ -x "$old" ]; then [ -z "$sent" ] || { printf '%s\n' "$sent" | "$old" "$@"; exit; }; exec "$old" "$@"; fi
 """
 OURS = re.compile("# df: (?:gates|ворота)")      # the mark of our git hook, with the one from the Russian version
 CI_YML = """# Rechecks the gates from scratch. To make a red result block merging: Settings, Rules, make the df check required.
@@ -1527,6 +1563,8 @@ def install(pr):
         if p.resolve() != me_:
             shutil.copyfile(me_, p)
         p.chmod(0o755)
+    if not (pr.shared / "on").exists():       # the code from before is not asked for a review when it is pushed
+        (pr.shared / "start").write_text(git(pr.root, "rev-parse", "HEAD") + "\n")
     (pr.shared / "on").write_text(VERSION + "\n")
     known = set(git(kit.parent, "ls-files", "-z", "skills", ok=True).split("\0")) if (kit.parent / ".git").exists() else None      # drafts next to the skills are not installed for other people
     for s in sorted(kit.glob("*/SKILL.md")) if kit.is_dir() else ():   # we do not install skills from the project itself (update)
@@ -2102,7 +2140,7 @@ def cmd_uninstall(a):
 # ---------------------------------------------------------------- git and CI
 
 def cmd_git(a):
-    pr = here(); push = a[:1] == ["pre-push"]
+    pr = here(); push = a[:1] == ["pre-push"]; lines = sys.stdin.read().splitlines() if push and a[1:] else ["HEAD HEAD HEAD 0"]      # our hook from an earlier version does not pass what is being sent
     code = [] if push else [f for f in names(pr, "diff", "--cached", "--name-only", "--no-renames", "-z") if is_code(f, pr.root) and f not in GUARDED]
     if not push and not code:
         return                                 # texts are always saved
@@ -2118,13 +2156,18 @@ def cmd_git(a):
         code = smuggled(pr, g)
         if mine(st, me()):
             raise Stop(debt_text(pr, mine(st, me())))
-        if not code:
-            return
     bad = set(code) & set(st["debt"])
     if bad:
         raise Stop(debt_text(pr, bad) + " If these are the human's edits, they save them in person: git commit --no-verify, CI will check everything again.")
-    if not st["now"]:
+    if code and not st["now"]:
         raise Stop(f"The code is closed: {', '.join(sorted(code)[:5])}. The current gate is {first_closed(pr, g, st['traits'])}. Next: {pr.cmd} next")
+    sent = pushed(pr, a[1] if a[1:] else "origin", lines) if push else []
+    if sent:                                  # a commit made with --no-verify never met our pre-commit
+        _, bases, tip = sent[0]; files = sorted({x[0] for x in sent if x[2] == tip}); first = (git(pr.root, "rev-list", "--reverse", tip, "--not", *bases, "--", *files).split() or [tip])[0]
+        ask = lambda *x: git(pr.root, *x, ok=True); joint = ask("merge-base", tip, bases[-1])
+        straight = tip == ask("rev-parse", "HEAD") and ask("rev-parse", "--verify", "-q", first + "^") and not ask("rev-list", "--merges", f"{first}^..{tip}") and not ask("for-each-ref", "--contains", first, "refs/remotes")      # what others may already have is not rewritten
+        raise Stop(f"Money, access or personal data is being pushed, and there was no review of it in this form: {', '.join(files[:5])}. If it was reviewed, save .df in git too. If not, take the code back for a review: "
+                   + (f"git reset --soft {first[:10]}^" if straight else f"git switch -c for-review {bases[-1][:10]} && git merge --squash {tip[:10]}" if joint else f"git switch -c for-review {tip[:10]} && git reset --soft $(git commit-tree {ask('hash-object', '-t', 'tree', '/dev/null')} -m start)") + f". Then git commit says how to get the review.\nIf only the word matched, the human adds a line to .df/critical.txt in person: !{files[0]}\nIf these are the human's edits, they push in person: git push --no-verify, CI will check everything again.")
     late = [] if push else unaccepted(pr, g, code_changes(pr, "--cached"), "--cached")
     if late:
         raise Stop(f"Money, access or personal data, and there was no review: {', '.join(late[:5])}. " + LIGHT["money"] + f"\nIf only the word matched, the human adds a line to .df/critical.txt in person: !{late[0]}")
@@ -2351,19 +2394,24 @@ def targets(tool, ti, cwd, cmds=()):
                 at = full(at, arg[0]) if arg else os.path.expanduser("~")
             found = [*red, *(arg if name == "tee" else ())]
             if name in ("sed", "perl") and any(re.match(r"-[a-zA-Z]*i|--in-place", x) for x in opt):
-                found += [x for x in arg if os.path.isfile(os.path.join(at, x))]
+                found += [x for x in arg if not WEB.search(x) and os.path.isfile(os.path.join(at, x))]
             t += [full(at, x) for x in found if x and not x.startswith("/dev/") and "$" not in x and "`" not in x]
     return [full(cwd, x.strip()) for x in t if x.strip()]
 
 
+WEB = re.compile(r"(?:(?<=([\"'`]))|\b)(?:https?|wss?|s?ftps?|ssh|git|svn|rsync|s3|gs|postgres(?:ql)?|mysql|mongodb|rediss?|amqps?|docker|oci)(?:\+\w+)?[\"']?:[\"']?//(?(1)(?:(?!\1)\S)*|(?:\S*\Z|[^\s\"'`<>]*))", re.I)
+
+
 def places(cmd, cmds, cwd):
     """Where the command goes and which paths it names. An edit inside python or a sed mask is not visible, but the project to check is."""
-    at, out = cwd, re.findall(r"~?/[\w.@/-]+", cmd)
+    at, out = cwd, [x for x in re.findall(r"~?/[\w.@/-]+", cmd) if x[:2] != "//"]
+    for x in [x for w, red in cmds for x in w + red] + [cmd.partition("<<")[2].partition("\n")[2]]:      # //host/path of a web address is a network folder on Windows, and a look at it calls the host
+        out += re.findall(r"//[\w.@/-]+", WEB.sub(" ", x))
     for w, _ in cmds:
         _, a = unwrap(w)
         if a and a[0] in ("cd", "pushd"):
             at = full(at, a[1] if len(a) > 1 else "~"); out.append(at)
-        out += [full(at, x) for x in a[1:] if "/" in x or x == ".." or a[0] == "git"]
+        out += [full(at, x) for x in a[1:] if ("/" in x or x == ".." or a[0] == "git") and not WEB.search(x)]
     return [x for x in (full(cwd, x) for x in out) if os.path.exists(x)]
 
 

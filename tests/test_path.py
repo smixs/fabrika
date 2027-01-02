@@ -233,6 +233,82 @@ class PathTest(unittest.TestCase):
         repo.write("result.py", "def payment(n):\n    k = 100\n    return int(n * k)\n"); repo.git("add", "-A"); save(0); repo.df("ci", "--base", base, code=0, message="CI is green")
         repo.write("result.py", "def payment(n):\n    k = 7\n    return n * k\n"); repo.git("-c", "core.hooksPath=/dev/null", "commit", "-qam", "bypass"); repo.df("ci", "--base", base, code=1, message="was not reviewed in this form")
 
+    PAST = "there was no review of it in this form"; PAY = "def payment(n):\n    return n * {}\n"
+
+    def sender(self, repo, *servers):
+        """Servers next to the repository, a commit past our hook, a push that must end with this code."""
+        for name in servers:
+            repo.git("init", "-q", "--bare", repo.tmp / name); repo.git("remote", "add", name, repo.tmp / name)
+        save = lambda *a: (repo.git("add", "-A"), repo.git("commit", "--no-verify", "-qm", "past", *a))
+        return save, lambda f, body, *a: (repo.write(f, body), save(*a)), lambda n, msg=None, *a, to="origin", what="HEAD": repo.expect(repo.run("git", "push", "-q", *a, to, what), n, msg).stderr
+
+    def test_push_stops_what_went_past_the_commit(self):
+        """git commit --no-verify skips our hook, so the push looks at what the server will get, like CI. The human has a way out."""
+        pay, past = self.PAY.format, self.PAST; repo = Repo(self, kind=None); repo.write("old.py", pay(1)); repo.git("add", "-A"); repo.git("commit", "-qm", "before the kit"); repo.df("init", script=repo.script, code=0)
+        save, skip, push = self.sender(repo, "origin", "second"); repo.write("src/pay.py", pay(100)); repo.git("add", "src"); repo.git("commit", "--no-verify", "-qm", "payment"); save()
+        said = push(1, past); self.assertIn("src/pay.py", said); self.assertNotIn("old.py", said); self.assertEqual(repo.git("ls-remote", "origin").stdout, "")      # the kit came into git after the payment, and the server is empty
+        skip("label.py", "value = 1\n"); repo.git("commit", "-q", "--amend", "-m", "through the hook"); push(1, "git push --no-verify")
+        push(0, None, "--no-verify"); skip("result.py", "value = 1\n"); push(0); self.assertNotIn("reset --soft", push(1, past, to="second"))      # the human sent it in person, but only there: that history is not rewritten; an ordinary change is free
+        skip("src/pay.py", pay(7), "--date=1970-01-01T00:00:00Z"); repo.git(*re.search(r"git (reset --soft \w+\^)", push(1, past))[1].split())
+        repo.expect(repo.run("git", "commit", "-qm", "again"), 1, "there was no review: src/pay.py"); repo.write(".df/10-review.md", self.REVIEW.replace("import result; assert result.payment(2) == 200", "import sys; sys.path.insert(0, 'src'); import pay; assert pay.payment(2) == 14"))
+        repo.pre("Bash", who="b", command=".df/df check 10", code=0); repo.df("check", "10", who="b", code=0); repo.git("add", "src"); repo.git("commit", "-qm", "again"); push(1, "save .df in git too"); save(); push(0)
+        skip("src/pay.py", pay(8)); repo.write("src/pay.py", pay(7)); repo.write(".df/critical.txt", "!src/pay.py\n"); push(1, past)      # the folder holds the accepted version and an exception, but something else goes out
+        save(); push(0); repo.write(".df/critical.txt", "\n"); repo.git("mv", "src/pay.py", "src/helper.py"); save(); push(1, "src/helper.py")
+
+    def test_push_compares_with_the_server(self):
+        """What the server already has is not asked about again, whichever branch or address it is, and nobody else's work is taken back."""
+        pay, past = self.PAY.format, self.PAST; repo = self.light(); save, skip, push = self.sender(repo, "origin"); to = lambda b: {"what": f"HEAD:{b}"}; push(0, **to("main")); repo.git("push", "-q", repo.tmp / "origin", "HEAD:direct")
+        main = repo.git("branch", "--show-current").stdout.strip(); repo.git("switch", "-qc", "topic"); skip("two.py", "value = 2\n"); push(0, **to("topic")); repo.git("switch", "-q", main); skip("src/one.py", pay(3)); push(1, past, **to("main"))
+        repo.git("push", "-q", "origin", "--delete", "direct"); push(0, None, "--no-verify", to=repo.tmp / "origin", **to("direct")); skip("note.txt", "text\n"); push(0, to=repo.tmp / "origin", **to("direct")); push(1, past, **to("main")); push(0, None, "--no-verify", **to("main"))
+        repo.git("switch", "-q", "topic"); repo.git("merge", "-q", "--no-edit", main); push(0, **to("topic")); base = repo.git("rev-parse", main).stdout      # the payment came from the main branch of the server
+        skip("src/pay.py", pay(4)); push(0, None, "--no-verify", **to("topic")); push(1, past, **to("main")); push(1, past, **to("another")); skip("note.txt", "a draft\n"); push(0, **to("topic"))      # the human let it out only as a draft
+        repo.git("switch", "-q", main); skip("three.py", "value = 3\n"); push(0, **to("main")); repo.git("switch", "-q", "topic"); repo.git("merge", "-q", "--no-edit", main); base = repo.git("rev-parse", main).stdout; said = push(1, past, **to("main")); self.assertIn(" && git merge --squash ", said)
+        for command in re.search(r"git (switch -c \S+ \w+) && git (merge --squash \w+)", said).groups():
+            repo.git(*command.split())
+        self.assertEqual(repo.git("rev-parse", "HEAD").stdout, base); self.assertEqual(repo.git("diff", "--cached", "--name-only").stdout, "note.txt\nsrc/pay.py\ntwo.py\n")
+
+    def test_push_looks_at_the_first_commit_too(self):
+        """A history that starts anew has no common ancestor with the server: its first commit is compared as well. The advice is followed to the end."""
+        pay, past = self.PAY.format, self.PAST; repo = self.light(); repo.git("branch", "-M", "main"); repo.write("old.py", pay(1)); repo.git("add", "-A"); repo.git("commit", "--no-verify", "-qm", "by hand"); save, skip, push = self.sender(repo, "origin", "second")
+        anew = lambda name, f, body: (repo.git("checkout", "-q", "--orphan", name), skip(f, body)); push(0, None, "--no-verify", what="HEAD:main"); anew("same", "note.txt", "text\n"); push(0, None, "--force", what="HEAD:main")      # the history is new, the code is the one the server has
+        advice = re.compile(r"git switch -c for-review (\w+) && git reset --soft \$\(git commit-tree (\w+) -m start\)")
+        def back(at, said):                    # the history has no common ancestor with the server and begins with the payment
+            self.assertRegex(said, advice); tip, empty = advice.search(said).groups(); tree = at.git("rev-parse", "HEAD^{tree}").stdout; at.git("switch", "-qc", "for-review", tip); at.git("reset", "--soft", at.git("commit-tree", empty, "-m", "start").stdout.strip())
+            self.assertEqual(at.git("write-tree").stdout, tree); at.expect(at.run("git", "commit", "-qm", "again"), 1, "src/pay.py")
+        anew("clean", "src/pay.py", pay(4)); said = push(1, past, "--force", what="HEAD:main"); self.assertNotIn("old.py", said); push(1, "src/pay.py", to="second"); push(1, past, what="HEAD:draft"); back(repo, said); repo.git("reset", "-q", "--hard")
+        repo.git("switch", "-q", "same"); skip("free.py", "value = 1\n"); push(0, what="HEAD:main"); repo.git("switch", "-qc", "draft", "HEAD^"); repo.git("commit", "-q", "--amend", "-m", "its own history"); skip("src/new.py", pay(5)); said = push(1, past, what="HEAD:draft")
+        self.assertRegex(said, r"git reset --soft \w+\^"); repo.git(*re.search(r"git (reset --soft \w+\^)", said)[1].split()); self.assertEqual(repo.git("diff", "--cached", "--name-only").stdout, "src/new.py\n")      # main went ahead: nobody's work there is taken back
+        one = Repo(self, kind=None); one.df("init", script=one.script, code=0); save, skip, push = self.sender(one, "origin"); skip("src/pay.py", pay(4), "--amend"); push(1, past)      # the payment was added to the only commit
+        (one.shared / "start").write_text("1" * 40); back(one, push(1, past))      # git has cleaned up the commit we started from
+
+    def test_push_is_judged_by_what_goes_out(self):
+        """A draft on the server does not stand for its main branch, and the folder does not stand for the commit."""
+        pay, past = self.PAY.format, self.PAST; repo = self.light(); save, skip, push = self.sender(repo, "origin"); main = repo.git("branch", "--show-current").stdout.strip(); skip("src/pay.py", pay(1)); push(0, None, "--no-verify", what="HEAD:draft"); push(1, past, what="HEAD:main")
+        (repo.shared / "start").unlink(); push(1, past, what="HEAD:main")      # the kit was installed by an earlier version
+        push(0, None, "--no-verify", what="HEAD:main"); skip("src/pay.py", pay(2)); push(0, None, "--no-verify", to=repo.tmp / "origin", what="HEAD:main"); skip("src/pay.py", pay(1)); push(1, past, what="HEAD:main")      # our copy of origin/main is behind the server
+        push(0, None, "--no-verify", what="HEAD:main"); repo.git("switch", "-qc", "side"); skip("bin/task", "#!/bin/sh\npayment=42\n"); repo.git("switch", "-q", main); push(1, "bin/task", what="side:main")
+        skip("bin/task", "payment of a guest\n"); push(0, what="HEAD:main"); repo.write("bin/task", "#!/bin/sh\npayment=42\n"); push(0, what="HEAD:main"); repo.git("checkout", "-q", "--", "bin/task")
+        repo.git("switch", "-qc", "draft"); skip("src/pay.py", pay(3)); push(0, None, "--no-verify", "--force"); repo.git("switch", "-q", main); skip("note.txt", "text\n"); push(0, what="HEAD:main"); repo.git("switch", "-q", "draft"); repo.git("rebase", "-q", main); [push(0, None, "--force", to=x, what="HEAD:draft") for x in ("origin", repo.tmp / "origin")]      # the draft moved, the payment in it is the same
+        repo.git("switch", "-q", main); skip("src/main.py", pay(4)); push(0, None, "--no-verify", what="HEAD:main"); repo.git("switch", "-q", "draft"); repo.git("rebase", "-q", main); push(0, None, "--force", to=repo.tmp / "origin", what="HEAD:draft")      # the server is named by its address, the payment came from its main branch
+
+    def test_push_hook_of_the_project_still_gets_its_input(self):
+        """The project had a pre-push of its own (git-lfs is one): it reads from stdin what is being sent, and can refuse."""
+        repo = Repo(self, kind=None); hook = repo.root / ".git/hooks/pre-push"; hook.parent.mkdir(exist_ok=True); hook.write_text('#!/bin/sh\ncat > "$1.txt"; exit 3\n'); hook.chmod(0o755)
+        repo.df("init", script=repo.script, code=0); repo.git("init", "-q", "--bare", repo.tmp / "server.git"); repo.git("remote", "add", "origin", repo.tmp / "server.git")
+        self.assertEqual(repo.run("git", "push", "-q", "origin", "HEAD:main").returncode, 1); self.assertEqual((repo.root / "origin.txt").read_text().split(), ["HEAD", repo.base, "refs/heads/main", "0" * 40])
+
+    def test_web_address_is_not_a_path(self):
+        """On Windows //host/path is a network folder: a look at it makes the computer call the host from a web address. A real one is seen as before."""
+        repo = Repo(self, kind=None); ask = "import json, os, runpy, sys; d = runpy.run_path(sys.argv[1]); seen = []; os.path.exists = lambda x: seen.append(x); [d['places'](c, d['shell'](c), '/work') for c in sys.argv[2:]]; print(json.dumps(seen))"
+        look = lambda *c: json.loads(repo.expect(repo.run(PYTHON, "-c", ask, repo.script, *c), 0).stdout)
+        net = lambda *c: [x for x in look(*c) if x.startswith("//")]
+        self.assertEqual(net("curl https://api.example.invalid/graphql/v1", "curl -X POST 'HTTP://h.invalid/a?b=1&c=//d.invalid/e'", "git clone ssh://git@h.invalid/x.git", "wget --url=https://h.invalid/a//b", 'curl "https:"//h.invalid/a', 'curl "https://h.invalid/a;b=//c.invalid/d"', 'curl "https://h.invalid/a(b)//c.invalid/d"', 'curl "https"://h.invalid/a', "curl \"https://h.invalid/o'b?c=//c.invalid/d\"", "curl 'https://h.invalid/a;/b?c=//c.invalid/d'", "python3 - <<'E'\nget('https://h.invalid/a')\nget(\"https://h.invalid/o'b?c=//c.invalid/d\")\nE", 'curl -d @- "https"://h.invalid/a <<E\nx\nE', "git clone git+ssh://h.invalid/a", 'echo "see https://h.invalid/a"'), [])
+        self.assertEqual(net("cat //server/share/a.py", "cp a.py --to=//server/share", "curl https://h.invalid/a -o //server/share/b", "cat file://server/share/c", "robocopy a b /LOG://server/share/d", "X=/usr/bin://server/share/e f", "curl https://h.invalid/a&&//server/share/g", "python3 - <<'E'\nopen('//server/share/h')\ncopy('https://h.invalid/a','//server/share/i')\nE"),
+                         ["//server/share/a.py"] * 2 + ["//server/share", "//server/share/b", "//server/share/b", *(f"//server/share/{x}" for x in "cdeghi")])
+        self.assertFalse([x for x in look("curl https://h.invalid/a", "sed 's#https://h.invalid/a#b#' c") if "h.invalid" in x])
+        for command in ("curl https://h.invalid/a -o /srv/b", "curl https://h.invalid/a;/srv/b", "curl https://h.invalid/a&&/srv/b", "curl https://h.invalid/a>/srv/b", "echo $(curl https://h.invalid/a) /srv/b"):
+            self.assertIn("/srv/b", look(command), command)
+
     def test_english_review_is_accepted(self):
         """A review in English, in Russian or in both: “fixed” closes a finding, “not fixed” and any other word do not."""
         repo = self.light(); repo.pre(code=0); repo.write("result.py", "def payment(n):\n    return n * 100\n"); repo.post(code=0); repo.git("add", "-A"); repo.expect(repo.run("git", "commit", "-qm", "pay"), 1)

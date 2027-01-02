@@ -16,14 +16,14 @@ Don't touch other people's addresses, real data or external services.
 Do the whole "Check" section. Write .df/10-review.md in the format from the
 df-router skill, references/gates.md, section 10. Then run .df/df check 10 yourself.
 
-Answer with: accepted or returned, the list of findings with scores, what you could not check.
+Answer with: accepted, returned or not sure, the list of findings with scores, what was missing for what you are not sure about.
 ```
 
 Don't add "I'm almost sure it's fine", "pay attention to ..." or a retelling of your solution. The reviewer will follow your trail and see what you saw.
 
 # Brief for the second reviewer
 
-Only when a mistake can't be undone and two review at once. The leader gets the brief above and one more line: "The second reviewer is <name>. Your half is every failure in the spec against the code, run as a user would. Wait for their findings and put them into your file."
+Only when a mistake can't be undone and two review at once. The leader gets the brief above and one more line: "The second reviewer is <name>. Your half is every failure in the spec against the code, run as a user would. Wait for their findings and for what they are not sure about, and put both into your file."
 
 ```
 You are reviewing work that you did not write, together with <leader>. Project: <path>. Don't change the code.
@@ -34,7 +34,7 @@ Your half: everyone who uses the changed code, and the data that is already stor
 Proved something serious outside your half? Report it too.
 
 Don't write .df/10-review.md and don't run .df/df check 10: <leader> does that.
-Send <leader> the findings with scores and a list of what you could not check.
+Send <leader> the findings with scores and what you are not sure about, with what was missing.
 ```
 
 # Brief for the arbiter
@@ -46,7 +46,7 @@ You are the arbiter. The author and the reviewer have disagreed twice. Project: 
 
 Read the acceptance skill and what was asked for: <.df/06-spec.md, for a release .df/01-grill.md,
 for an ordinary change the human's request word for word>. Then both reviews: <paths>.
-Repeat every disputed finding yourself. Proved wrong by a run: it's gone. Couldn't check: it stays open, say what was missing.
+Repeat every disputed finding yourself. Proved wrong by a run: it's gone. Couldn't check: its score is now `not sure`, say what was missing.
 
 Decide one of three: accept, one last round, split. The skill says when.
 What the skill says must always be returned can't be accepted by you either.

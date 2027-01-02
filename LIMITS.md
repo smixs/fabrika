@@ -11,7 +11,7 @@ There is no complete protection on your own machine: the agent runs as your user
 | An agent recalculates the checksum of `gates.json` on purpose | Not held, CI catches it: it checks the files and not the records |
 | An agent forges `.git/df` or its program's log on purpose | Not held. CI prints the quotes behind every skip, and you compare them |
 | A background process waits for the end of the turn and writes code | Not held: edits between turns count as yours. Visible in `.git/df/journal.log` |
-| `git commit` and `git push` that bypass the hooks, hidden in a script | Not held at the moment of sending. Right after the command the code becomes a debt, the next write is closed, and CI is red |
+| `git commit` and `git push` that bypass the hooks, hidden in a script | Not held at the moment of sending. Right after the command the code becomes a debt, the next write is closed, and CI is red. After a commit past the hook an ordinary push still stops code about money, access and personal data, unless the pre-push hook was edited by you or removed, or `core.hooksPath` leads to other hooks (`.df/df doctor` says so) |
 | A direct push to the main branch without branch protection | Not held: CI turns red afterwards. Make the `df` check required |
 | The same change also edits the CI file | Not held without branch protection. Set a code owner on `.github/` |
 | Inside bb: `bb thread tell` with a cleaned environment | Not held. bb records such a sender as the human. We refuse the obvious form of the command |
@@ -45,6 +45,7 @@ There is no complete protection on your own machine: the agent runs as your user
 | Rolling back data | `ship back` brings back the code. It will not bring back database rows, letters or payments |
 | A page prints the expected version next to the live one | Not held at the first release: there is no previous version to compare with. Held after that: the previous version must disappear from the response |
 | Hundreds of lines deleted and one added | We measure size by added lines, so there is no “big change” hint. Styles (CSS) do not count at all. We do see money and access in what was deleted |
+| An ordinary push asks for a review that is already there | It happens with `git subtree push` (the history of a subfolder has no `.df`) and, in a project where the kit was installed by an earlier version, on the first push to an empty server or next to a main branch that is not called `main` or `master`. The human pushes in person with `--no-verify` |
 | Gates 9 and 10 were skipped and the commit date was forged | Not held: we take the commit time from git |
 | A release by hand, past `df ship` | Not held. The script will not know which version to go back to |
 | On Windows a file was changed to the same size and its modification time was set back | Not held: there is no real ctime there, and git does not see such an edit either |

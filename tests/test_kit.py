@@ -21,7 +21,7 @@ CYRILLIC = re.compile("[\u0400-\u04ff]")
 # How many lines with Russian a file may have: the human's Russian words and Russian input for the checks. Any other file has none
 RUSSIAN = {
     "README.md": 1, "bin/df": 48, "skills/df-router/references/gates.md": 15, "skills/security-review/references/supply-chain.md": 1,
-    "tests/mutants.py": 5, "tests/test_accept.py": 23, "tests/test_copy_gate.py": 1, "tests/test_edges.py": 1, "tests/test_kit.py": 4, "tests/test_lock.py": 17, "tests/test_occam.py": 1, "tests/test_path.py": 51, "tests/test_return.py": 22, "tests/test_ship.py": 3,
+    "tests/mutants.py": 5, "tests/test_accept.py": 24, "tests/test_copy_gate.py": 1, "tests/test_edges.py": 1, "tests/test_kit.py": 4, "tests/test_lock.py": 17, "tests/test_occam.py": 1, "tests/test_path.py": 51, "tests/test_return.py": 22, "tests/test_ship.py": 3,
 }
 
 

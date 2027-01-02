@@ -161,6 +161,18 @@ class AcceptTest(unittest.TestCase):
         repo.df("ci", "--base", repo.base, code=1)
 
 
+    def test_not_sure_is_an_answer(self):
+        """The reviewer could not check something: no number to invent. It is not accepted, and it is not a finding for the author."""
+        repo = Repo(self, kind=None); repo.df("init", script=repo.script, code=0); repo.git("add", "-A"); repo.git("commit", "-qm", "kit"); edit(repo, "result.py", "payment = 1\n"); repo.git("add", "-A")
+        for paper, none, found, said in ((LIGHT, "none", FOUND, "not sure"), (LIGHT, "none", FOUND, "`Not\u00a0 sure`"), (LIGHT_RU, "нет", FOUND_RU, "Не уверен")):
+            repo.write(".df/10-review.md", paper.replace(f"\n{none}\n", "\n" + found.format(said, "there was no key of the bank") + "\n")); out = accept(repo, "b"); repo.expect(out, 1, "neither accepted nor a finding: get what was missing (there was no key of the bank)")
+            self.assertNotIn("above 5", out.stdout + out.stderr); repo.expect(repo.run("git", "commit", "-qm", "money"), 1, "there was no review")
+        for gap in ("\n", "\n\n"):           # a row without the first line is a row too
+            repo.write(".df/10-review.md", LIGHT.replace("\nnone\n", "\n" + FOUND.format(4, "left as is").replace("| 1", "  | 1") + gap + "2 | not sure | the bank | there was no key |\n")); repo.expect(accept(repo, "b"), 1, "holds one table")
+        repo.write(".df/10-review.md", LIGHT); repo.expect(accept(repo, "b"), 0, "passed")
+        skill = (Path(__file__).resolve().parents[1] / "skills/acceptance/SKILL.md").read_text(encoding="utf-8"); self.assertIn("`not sure`", skill.split("## A finding")[1].split("\n## ")[0])
+
+
 class AnyHarnessTest(unittest.TestCase):
     def test_program_without_hooks(self):
         """An agent program without hooks: the review and the human's word are still possible, git holds the commit."""

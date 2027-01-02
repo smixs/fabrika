@@ -195,7 +195,7 @@ What I read, what I ran, how I tried to break it.
 | F1a2b | legitimate: the function was removed together with its test |
 ```
 
-- The score is (likelihood + impact) / 2; for money, access and personal data it is the impact alone. Above 5 the decision starts with "fixed" and has no "not" in it ("fixed, test added"), the rest stays in the file. If there are no findings, the section holds the single word "none", and what you tried goes above it.
+- The score is (likelihood + impact) / 2; for money, access and personal data it is the impact alone. Above 5 the decision starts with "fixed" and has no "not" in it ("fixed, test added"), the rest stays in the file. Couldn't check something: the score is "not sure", the decision says what was missing, and the gate waits. If there is no finding and nothing you are not sure about, the section holds the single word "none", and what you tried goes above it.
 - `.df/df flags` shows the flags: fewer checks, weaker or disabled checks, the code under test was mocked or faked, a break was not caught. The reviewer closes each one with "legitimate" and a reason, or returns the work. Copy the flag's id as printed.
 - A change after the review closes the gate again: a new `check 9` and `check 10`.
 - An ordinary change about money, access or personal data also needs a "## Done when" section: a list of commands in backticks that prove the main thing. The script runs them and puts the file into the archive. Such a change doesn't need `check 9`.
