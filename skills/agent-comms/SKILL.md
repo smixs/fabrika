@@ -29,7 +29,7 @@ The address is a task, an agent's name or `all`. A task is better: if the agent 
 | Orca | `orca orchestration send` | the `orchestration` skill |
 | Herdr | `herdr agent prompt` | the `herdr` skill |
 | Claude Code | the SendMessage tool | built in |
-| Codex on its own | only its own subagents | the others read the trail |
+| Codex or Antigravity on its own | only its own subagents | the others read the trail |
 
 `.df/df next` names your environment. If the command isn't there, don't install it yourself, the trail is enough.
 

@@ -38,7 +38,7 @@ The order matters. Expectations first, code second: if you see the code first, y
 4. Now read the change and everyone who uses this code: `.df/08-radius.md` and a search by name. Whom did the author forget? If there is no radius file, search by name on your own.
 5. The change rewrote or deleted working code? List what the old code did, from the code and its tests, and run the old and the new version on the same inputs. Every difference is either in the spec or a finding. One lost function means there are more: read everything this change deleted.
 6. The change reads answers of an outside service? Next to the test there is one real answer, with its source and date and without keys and personal data, and the code was run on it. An invented answer only proves that the author agrees with themselves. And when the code refuses an answer, the log must show what came, cleaned the same way.
-7. `.df/df flags`. Every flag gets an answer: "legitimate, because ..." or a return. A check was weakened to make it green? Return it.
+7. `.df/df flags`. Every flag gets an answer: "legitimate, because ..." or a return. A check was weakened to make it green? Return it. A large file grew? It is legitimate only if the new lines belong to what the file already does and cutting it up now would be a separate job; otherwise return it and name the part to move out.
 8. See which changed lines no test executed. This is a hint where to look, not a reason to return the work.
 
 | Project | Uncovered lines |

@@ -2,10 +2,10 @@
 # coding: utf-8
 """df: development gates. One file, only the standard library, Python 3.9+.
 
-It is called by the human, the agent, the hooks of Claude Code and Codex, the git hook and CI.
+It is called by the human, the agent, the hooks of Claude Code, Codex and Antigravity, the git hook and CI.
 The rules in words are in INVARIANTS.md, the model in specs/tla, what we do not hold in LIMITS.md.
 """
-import contextlib, copy, datetime, fnmatch, functools, getopt, hashlib, json, os, re, shlex, shutil, subprocess, sys, time
+import contextlib, copy, datetime, fnmatch, functools, getopt, hashlib, io, json, os, re, shlex, shutil, subprocess, sys, time
 from pathlib import Path
 
 VERSION = "0.1.0"
@@ -34,12 +34,17 @@ CRITICAL = {"money", "access", "pii"}        # the human cannot skip these gates
 ORDERED = set(TRAITS) - {"pii"}              # needs a TLA+ model
 
 BIG = 200                                    # lines of code without tests; more than this is no longer an ordinary change
+LARGE = 600                                  # lines in one file of code: a new file above it, or one that grew, is a question to the reviewer
 
-HOOK_FILES = (".claude/settings.json", ".claude/settings.local.json", ".codex/hooks.json", ".codex/config.toml")
+HOOKED = ((".claude/settings.json", "claude", "hooks"), (".codex/hooks.json", "codex", "hooks"), (".agents/hooks.json", "antigravity", "df-kit"))      # file, program, the key of our part
+HOOK_FILES = (".claude/settings.json", ".claude/settings.local.json", ".codex/hooks.json", ".codex/config.toml", ".agents/hooks.json")
 GUARDED = HOOK_FILES + (".df/df", ".df/critical.txt", ".github/workflows/df.yml")
 STYLE = (".css", ".scss", ".sass", ".less", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".woff", ".woff2", ".ttf")
 
 TEST_FILE = re.compile(r"(?:^|/)(?:tests?|__tests__|spec|e2e)/|(?:^|/)(?:test_[^/]*|conftest)\.py$|[._-](?:test|spec|cy)\.\w+$|Tests?\.(?:java|kt|cs|swift|php)$")
+
+# Code in the eyes of git, but not written by hand or not read from top to bottom: its length says nothing.
+DATA = re.compile(r"\.(?:json\w*|ya?ml|toml|lock|lock\.hcl|ini|cfg|conf|ipynb|txt|d\.ts|min\.\w+|generated\.\w+|g\.dart|pb\.\w+)$|_pb2\w*\.pyi?$|(?:^|/)(?:go\.sum$|(?:migrations?|alembic|generated|__generated__|vendor|third_party)/)", re.I)
 
 # What counts as code. The rest is free: the lock leaves letters, tables and documents alone (ADR 0006).
 CODE_EXT = set("""py pyi pyx ipynb js mjs cjs ts mts cts jsx tsx vue svelte astro html htm css scss sass less go rs java kt kts scala groovy
@@ -306,7 +311,7 @@ def busy(st):
 
 def in_agent():
     e = os.environ
-    return bool(e.get("CLAUDECODE") or e.get("CODEX_THREAD_ID") or e.get("BB_THREAD_ID") or e.get("DF_AGENT"))
+    return bool(e.get("CLAUDECODE") or e.get("CODEX_THREAD_ID") or e.get("ANTIGRAVITY_CONVERSATION_ID") or e.get("BB_THREAD_ID") or e.get("DF_AGENT"))
 
 
 def keep(pr, files):
@@ -636,8 +641,8 @@ def ru_flag(t):
 def find_flags(pr, base, ch):
     """Red flags of the work. They hold neither writing nor the turn: the reviewer closes them at gate 10."""
     out = []
-    def flag(kind_, f, text):
-        out.append({"id": "F" + sha(kind_ + f + text)[:4], "old": "Ф" + sha(ru_flag(kind_) + f + ru_flag(text))[:4], "kind": kind_, "file": f, "text": text})
+    def flag(kind_, f, text, key=""):
+        out.append({"id": "F" + sha(kind_ + f + (key or text))[:4], "old": "Ф" + sha(ru_flag(kind_) + f + ru_flag(text))[:4], "kind": kind_, "file": f, "text": text})
     rust = lambda f, t: f.endswith(".rs") and "test]" in t
     old = old_texts(pr, base, sorted(ch)); new = {f: pr.text(f) for f in ch if (pr.root / f).is_file()}
     is_test = lambda f: bool(TEST_FILE.search(f))
@@ -645,6 +650,16 @@ def find_flags(pr, base, ch):
         flag("weaker tests", f, ("the file was deleted or renamed so it is no longer a test; " if f not in new else "") + "; ".join(bad[:3]) + (f" and {len(bad) - 3} more" if len(bad) > 3 else ""))
     source = [f for f in ch if not is_test(f)]
     stems = {os.path.basename(os.path.dirname(f) if re.match(r"(?:index|__init__)\.", os.path.basename(f)) else f).split(".")[0] for f in source}
+    size = lambda t: len(t.splitlines()); lines = lambda t: {l.strip() for l in t.splitlines() if l.strip()}
+    big = [f for f, t in sorted(new.items()) if size(t) > LARGE and "\0" not in t and not (is_test(f) or f.lower().endswith(STYLE) or DATA.search(f))]; moved = {}
+    had, has = {g: lines(t) for g, t in old.items() if g not in new} if set(big) - set(old) else {}, {f: lines(new[f]) for f in big if f not in old}
+    for same, like, _, f, g in sorted(((new[f] == old[g], len(has[f] & had[g]) / max(len(has[f]), len(had[g]), 1), -abs(size(new[f]) - size(old[g])), f, g) for f in has for g in had), reverse=True):
+        if (same or like > 0.8) and f not in moved and g not in moved.values():
+            moved[f] = g                       # a moved file is not a new one: the most alike pairs first, one old file explains one new file
+    for f in big:
+        n, was = size(new[f]), size(old.get(moved.get(f, f), ""))
+        if n > was:                            # the number comes back once per hundred lines, not after every edit
+            flag("large file", f, f"{was} -> {n} lines, over {LARGE}" if was else f"new, {n} lines, over {LARGE}", str(n // 100))
     made = {a or b for f in source if f in new for a, b in DEFINES.findall(ch[f])} - {"main", "run", "setup"}
     for f in sorted(ch):
         a, b = old.get(f, ""), new.get(f, ""); (ac, am), (bc, bm) = split_comments(f, a), split_comments(f, b)
@@ -661,7 +676,6 @@ def find_flags(pr, base, ch):
             fake = sorted(n for n in ({x or y for x, y in DEFINES.findall(bc)} - {x or y for x, y in DEFINES.findall(ac)}) & (used | made)      # a helper find that calls the real .find is not a substitute
                           if n in used or not re.search(rf"\b(?:def|function|const|let|var|func|fn)\s+{n}\b[^\n]*(?:\n[ \t][^\n]*|\n)*?\.{n}\b", re.sub(r"\"{3}.*?\"{3}|'{3}.*?'{3}|\"[^\"\n]*\"|'[^'\n]*'", "", bc, flags=re.S)))
             (hit or fake) and flag("code under test was replaced", f, ", ".join(hit + fake)[:120])
-        lines = lambda t: {l.strip() for l in t.splitlines() if l.strip()}
         fresh = lines(b) - lines(a); touched = [l for l in sorted(fresh | lines(a) - lines(b)) if RULES_FILE.search(f) or RULES_LINE.search(l)]
         conf = RULES_FILE.search(f) or re.search(r"(?:^|/)(?:pyproject\.toml|setup\.cfg|tox\.ini|pytest\.ini|tsconfig[^/]*\.json|package\.json|(?:jest|vitest|playwright|karma)\.\w+\.\w+)$", f)
         if conf and f in old and touched and any(x != f for x in source):
@@ -1175,7 +1189,7 @@ def check10(pr, g, m, ci):
         g["accepted"] = {x: g["gates"]["10"][x] for x in ("by", "weak") if x in g["gates"]["10"]}
     elif not ci:
         t5 = (st.get("tool", {}).get(me()) or [])[3:5]; who, prog = (t5[0] or me(), t5[1]) if t5[1:] else (None, None)      # from the hook's record, not from environment variables
-        authors = st.get("authors", {}); blind = not (os.environ.get("CLAUDECODE") or os.environ.get("CODEX_THREAD_ID"))
+        authors = st.get("authors", {}); blind = not program()
         who = who or blind and me()            # the program has no hooks: we do not know who wrote the code, so the review is weak
         if not who:
             e.append("the hook did not see who is accepting: run .df/df check 10 as a plain command from the reviewer's session")
@@ -1283,7 +1297,7 @@ def verify_word(w):
 
 def me(d=None):
     e = os.environ
-    return e.get("DF_AGENT") or e.get("BB_THREAD_ID") or e.get("CLAUDE_CODE_SESSION_ID") or e.get("CODEX_THREAD_ID") or (d or {}).get("session_id") or f"human:{e.get('USER', '?')}"
+    return e.get("DF_AGENT") or e.get("BB_THREAD_ID") or e.get("CLAUDE_CODE_SESSION_ID") or e.get("CODEX_THREAD_ID") or e.get("ANTIGRAVITY_CONVERSATION_ID") or (d or {}).get("session_id") or f"human:{e.get('USER', '?')}"
 
 
 def live_claims(pr):
@@ -1337,6 +1351,7 @@ ENVS = (   # (markers, environment, how to call, hint). Tested on live programs,
     (("REX_BLOCK",), "Rex", "rex send -b <pane> 'see note N', then rex send-key -b <pane> enter", "Needs the rex skill: rex skill setup"),
     (("CLAUDECODE",), "Claude Code", "the SendMessage tool", "No skill is needed"),
     (("CODEX_THREAD_ID", "CODEX_SANDBOX"), "Codex", "sessions cannot call each other, only their own subagents", "Read the trail: .df/df next"),
+    (("ANTIGRAVITY_CONVERSATION_ID",), "Antigravity", "sessions cannot call each other, only their own subagents", "Read the trail: .df/df next. The human gives their word in their own terminal: .df/df say"),
     ((), "unknown", "no way to call", "Ask the human where they work; the trail works everywhere"))
 
 
@@ -1390,13 +1405,19 @@ def current(pr):
         return g, sync(pr, who=me())
 
 
+def program():
+    """The program that runs our hooks, empty if there is none. On Windows Antigravity starts hooks through cmd.exe, and ours is written for sh."""
+    e = os.environ
+    return "Claude Code" if e.get("CLAUDECODE") else "Codex" if e.get("CODEX_THREAD_ID") else "Antigravity" if e.get("ANTIGRAVITY_CONVERSATION_ID") and not WIN else ""
+
+
 def lock_alive(st):
     """Empty if the hook saw this very call. Codex silently skips hooks until the human approves them."""
-    name = "Claude Code" if os.environ.get("CLAUDECODE") else "Codex" if os.environ.get("CODEX_THREAD_ID") else ""
+    name = program()
     if not name or time.time() - st.get("hook_at", 0) < 90 or me() in st.get("tool", {}):      # a long command is still running, and the hook saw it start
         return ""
     return (f"THE LOCK IS NOT WORKING: {name} does not run the project hooks, nothing guards the code. Ask the human to "
-            + ("open /hooks in Codex and approve the hooks of this project." if name == "Codex" else "restart Claude Code in this folder."))
+            + ("open /hooks in Codex and approve the hooks of this project." if name == "Codex" else f"restart {name} in this folder."))
 
 
 # On Windows python3 is often a stub that offers the Store, and the default encoding is not UTF-8.
@@ -1404,11 +1425,14 @@ PYTHON = 'p=python3; case "$(command -v python3)" in ""|*/WindowsApps/*) p=pytho
 HOOK_CMD = ('d="$(git -C "${CLAUDE_PROJECT_DIR:-.}" rev-parse --path-format=absolute --git-common-dir)/df/df"; '
             '[ -f "$d" ] || d="$(git -C "${CLAUDE_PROJECT_DIR:-.}" rev-parse --show-toplevel)/.df/df"; '
             '[ -f "$d" ] || { echo "The df kit was deleted, only git and CI guard the code. Bring it back: git checkout -- .df" >&2; exit 1; }; ' + PYTHON + ' "$d" hook')
-MARK = "/df/df"
+OUR_CMD = re.compile(r'^d="\$\(git -C .*/df/df.*"\$d" hook (?:claude|codex|antigravity)\s*$', re.S)      # the command of every version of the kit, from its start to its end
 
 
 def hook_config(program):
     ev = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "Interrupt", "SessionEnd"] + (["PostToolUseFailure", "ConfigChange"] if program == "claude" else [])
+    if program == "antigravity":               # a group only where a tool can be matched, otherwise the handler itself
+        h = {"type": "command", "command": f"{HOOK_CMD} {program}", "timeout": 60}
+        return {**{x: [h] for x in ("SessionStart", "PreInvocation", "Stop")}, **{x: [{"matcher": "*", "hooks": [h]}] for x in ("PreToolUse", "PostToolUse")}}
     out = {}
     for x in ev:
         h = {"type": "command", "command": f"{HOOK_CMD} {program}", "timeout": 3 if x in ("Interrupt", "SessionEnd") else 60}
@@ -1417,18 +1441,18 @@ def hook_config(program):
 
 
 def ours(group):
-    return any(MARK in h.get("command", "") and " hook" in h.get("command", "") for h in group.get("hooks", []))
+    return any(OUR_CMD.search(h.get("command", "")) for h in group.get("hooks", [group]))
 
 
-def without_ours(c):
-    h = {k: [{**x, "hooks": [y for y in x.get("hooks", []) if not ours({"hooks": [y]})]} if ours(x) else x for x in v] for k, v in c.get("hooks", {}).items()}
-    h = {k: v for k, v in ((k, [x for x in v if x.get("hooks") != []]) for k, v in h.items()) if v}
-    return {**{k: v for k, v in c.items() if k != "hooks"}, **({"hooks": h} if h else {})}
+def without_ours(c, key):
+    h = {k: [{**x, "hooks": [y for y in x.get("hooks", []) if not ours({"hooks": [y]})]} if ours(x) else x for x in v] if isinstance(v, list) else v for k, v in c.get(key, {}).items()}
+    h = {k: v for k, v in ((k, [x for x in v if x.get("hooks") != []] if isinstance(v, list) else v) for k, v in h.items()) if v != []}
+    return {**{k: v for k, v in c.items() if k != key}, **({key: h} if any(isinstance(v, list) for v in h.values()) else {})}      # a group with a switch and no hooks is empty
 
 
 def write_hooks(pr, remove=False):
     was = load(pr.shared / "settings.json") or {}        # the settings before us, character by character: this is what we give back
-    for rel, prog in ((".claude/settings.json", "claude"), (".codex/hooks.json", "codex")):
+    for rel, prog, key in HOOKED:
         p = pr.root / rel; c = load(p)
         if c is None:
             if p.exists():
@@ -1436,14 +1460,14 @@ def write_hooks(pr, remove=False):
             if remove:
                 continue
             c = {}
-        if p.exists() and not any(ours(x) for v in c.get("hooks", {}).values() for x in v):
+        if p.exists() and not any(ours(x) for v in c.get(key, {}).values() if isinstance(v, list) for x in v):
             was[rel] = p.read_bytes().decode()
-        c = without_ours(c)
+        off = c.get(key, {}).get("enabled"); c = without_ours(c, key)
         if not remove:
-            h = c.setdefault("hooks", {})
+            h = c.setdefault(key, {} if off is None else {"enabled": off})      # the human switched it off: doctor says so, we do not switch it back
             for k, v in hook_config(prog).items():
                 h[k] = h.get(k, []) + v
-        if remove and rel in was and without_ours(json.loads(was[rel])) == c:
+        if remove and rel in was and without_ours(json.loads(was[rel]), key) == c:
             p.write_bytes(was[rel].encode())
         elif c:
             save(p, c)
@@ -1455,9 +1479,9 @@ def write_hooks(pr, remove=False):
 def hooks_alive(pr):
     """Which programs do not see our hooks: the file was edited or the hooks are off."""
     bad = []
-    for rel, prog in ((".claude/settings.json", "claude"), (".codex/hooks.json", "codex")):
-        h = (load(pr.root / rel) or {}).get("hooks", {})
-        if not all(any(ours(x) for x in h.get(k, [])) for k in ("PreToolUse", "PostToolUse", "UserPromptSubmit")):
+    for rel, prog, key in HOOKED:
+        h = (load(pr.root / rel) or {}).get(key, {})
+        if h.get("enabled") is False or not all(any(ours(x) for x in h.get(k, [])) for k in ("PreToolUse", "PostToolUse", "PreInvocation" if prog == "antigravity" else "UserPromptSubmit")):
             bad.append(rel)
     bad += [r for r in HOOK_FILES[:2] if (load(pr.root / r) or {}).get("disableAllHooks")]
     if re.search(r"^\s*(?:codex_)?hooks\s*=\s*false", pr.text(".codex/config.toml"), re.M):
@@ -1625,7 +1649,7 @@ def cmd_init(a):
     if a and PLAN[a[0]][0] == "F":
         print("The full path waits for the human: three or more answers written by them in this session. What another agent passes on never counts. There is no human here: wait for them.")
     if not had:
-        print("Codex: open /hooks once and approve the project hooks, otherwise it will not run them. Claude Code: restart the session.\nSave the kit in git: git add .df .claude .codex .agents .github && git commit")
+        print("Codex: open /hooks once and approve the project hooks, otherwise it will not run them. Claude Code and Antigravity: restart the session.\nSave the kit in git: git add .df .claude .codex .agents .github && git commit")
     if a:
         cmd_next([])
 
@@ -2064,9 +2088,9 @@ def cmd_doctor(a):
         nonlocal ok
         ok &= bool(good); print(("  ok     " if good else "  NO     ") + text + ("" if good or not fix else f". {fix}"))
     line(sys.version_info >= (3, 9), "Python " + sys.version.split()[0])
-    bad = hooks_alive(pr); line(not bad, "hooks in the project files" + (": " + ", ".join(bad) if bad else ""), "Bring them back: git checkout -- .claude .codex")
+    bad = hooks_alive(pr); line(not bad, "hooks in the project files" + (": " + ", ".join(bad) if bad else ""), "Bring them back: git checkout -- .claude .codex .agents")
     seen = load(pr.shared / "alive.json") or {}
-    for prog, fix in (("claude", "Restart Claude Code in this folder"), ("codex", "Open /hooks in Codex and approve the project hooks")):
+    for prog, fix in (("claude", "Restart Claude Code in this folder"), ("codex", "Open /hooks in Codex and approve the project hooks"), ("antigravity", "Restart Antigravity in this folder")):
         line(prog in seen, f"{prog}: the hook fires here" + (f", {seen[prog]}" if prog in seen else ""), fix + ". If you do not use this program, skip it")
     for h in ("pre-commit", "pre-push"):
         p = pr.common / "hooks" / h; line(p.exists() and OURS.search(p.read_text()), f"git hook {h}", "Run .df/df update")
@@ -2224,7 +2248,7 @@ def cmd_ci(a):
 
 # ---------------------------------------------------------------- program hooks
 
-TOUCHY = re.compile(r"(?:^|/)(?:gates\.json|skips\.log|critical\.txt|human\.jsonl|\.git/(?:df|hooks)(?:/.*)?|\.df(?:/df|/\*)?|\.claude(?:/settings[\w.]*)?|\.codex(?:/(?:hooks|config)[\w.]*)?|workflows/df\.yml)/*$")
+TOUCHY = re.compile(r"(?:^|/)(?:gates\.json|skips\.log|critical\.txt|human\.jsonl|\.git/(?:df|hooks)(?:/.*)?|\.df(?:/df|/\*)?|\.claude(?:/settings[\w.]*)?|\.codex(?:/(?:hooks|config)[\w.]*)?|\.agents(?:/hooks[\w.]*)?|workflows/df\.yml)/*$")
 READS = set("cat head tail less more ls grep rg egrep fgrep wc stat file diff cmp echo printf pwd date cd which type true false test [ sleep du df tree jq sort uniq cut tr basename dirname realpath readlink env printenv uname whoami ps export set unset read".split())
 GIT_READS = set("diff log show status add ls-files ls-tree blame branch remote fetch rev-parse rev-list describe shortlog grep cat-file config tag help version".split())
 CHANGES = set("rm mv cp ln chmod chown touch truncate install rsync unlink shred dd rmdir tee sed perl patch chflags".split())
@@ -2350,7 +2374,7 @@ def touches_guarded(cmds):
         if hit and (name in CHANGES and (name not in ("sed", "perl") or any(re.match(r"-\w*i", x) for x in a)) and into
                     or name == "find" and ("-delete" in a or any(os.path.basename(z) in CHANGES for y, z in zip(a, a[1:]) if y in ("-exec", "-execdir", "-ok"))) or name == "git" and a[1] in ("rm", "mv", "clean")):
             return True
-        if (name.startswith("python") or name in ("node", "ruby", "perl")) and any(re.search(r"gates\.json|skips\.log|human\.jsonl|\.claude/settings|\.codex/(?:hooks|config)|\.git/hooks", x)
+        if (name.startswith("python") or name in ("node", "ruby", "perl")) and any(re.search(r"gates\.json|skips\.log|human\.jsonl|\.claude/settings|\.codex/(?:hooks|config)|\.agents/hooks|\.git/hooks", x)
                 and re.search(r"(?<!stdout\.)(?<!stderr\.)write|\.dump\(|os\.(?:remove|unlink|rename|replace)|unlink|shutil\.(?:rmtree|move|copy)|open\([^)]*,\s*(?:mode=)?[\"'][wax]", x) for x in a[1:]):
             return True
     return False
@@ -2460,8 +2484,31 @@ def heal(pr):
         pr.shared.mkdir(parents=True, exist_ok=True); shutil.copyfile(pr.df / "df", pr.shared / "df"); (pr.shared / "on").write_text(VERSION + "\n"); git_hooks(pr)
 
 
-def cmd_hook(a):
-    prog = a[0] if a else "claude"; d = json.load(sys.stdin)
+def antigravity(d):
+    """Antigravity has its own names and answers for hooks: we translate the event for cmd_hook and its answer back."""
+    ev, t, conv = d.get("hookEventName") or "", d.get("toolCall") or {}, d.get("conversationId"); a, name = t.get("args") or {}, t.get("name") or ""; root = d.get("rootConversationId") or conv
+    if ev == "PreInvocation" and d.get("invocationNum") or ev in ("PreInvocation", "SessionStart") and conv != root:
+        return print("{}")                     # PreInvocation comes before every call of the model, the turn of the human begins with number 0
+    f = a.get("Path") or a.get("TargetFile") or ""
+    tool = "Bash" if name == "run_command" else "Read" if re.match(r"(?:read|view|list|grep|search)_|(?:ask_question|send_message|update_steps)$", name) else "Edit" if f else name
+    out, err, no = io.StringIO(), io.StringIO(), ""
+    try:                                       # the prompt is not passed on: its log does not say whether a human or `agy -p` wrote it
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            cmd_hook(["antigravity"], {"hook_event_name": {"PreInvocation": "UserPromptSubmit"}.get(ev, ev), "session_id": root, "agent_id": conv if conv != root else "", "cwd": a.get("Cwd") or d.get("cwd"),
+                                       "tool_name": tool, "tool_input": {"command": a.get("CommandLine"), "file_path": f}})
+    except SystemExit:
+        no = err.getvalue().strip()
+    said = no or "\n".join(filter(None, ((load_str(l).get("hookSpecificOutput") or {}).get("additionalContext") if l.startswith("{") else l for l in out.getvalue().splitlines())))
+    print(json.dumps({} if not said else {"decision": "deny", "reason": no} if no and ev == "PreToolUse" else {"injectSteps": [{"systemMessage": {"systemMessage": said}}]} if ev in ("SessionStart", "PreInvocation")
+                     else {"overwriteResult": f"{d['result']}\n\n{said}"} if ev == "PostToolUse" and "result" in d else {}, ensure_ascii=False))
+
+
+def cmd_hook(a, d=None):
+    prog = a[0] if a else "claude"
+    if d is None:
+        d = json.load(sys.stdin)
+        if prog == "antigravity":
+            return antigravity(d)
     ev, tool, ti = d.get("hook_event_name") or "", d.get("tool_name") or "", d.get("tool_input") or {}
     ti = ti if isinstance(ti, dict) else {"command": str(ti)}
     prs = {}
@@ -2477,7 +2524,7 @@ def cmd_hook(a):
 
     cwd = d.get("cwd") or os.getcwd(); sub = d.get("agent_id") or ""; top = d.get("session_id") if sub and me(d) == sub else me(d); pre, post_ = ev == "PreToolUse", ev.startswith("PostToolUse")
     cmd = str(ti.get("command") or "").replace(*("\\", "/") if tool == "PowerShell" else ("", "")) if tool in ("Bash", "Monitor", "PowerShell") else ""; cmds = shell(cmd)
-    want = targets(tool, ti, cwd, cmds); who = sub if sub and prog == "codex" and top == d.get("session_id") else top      # in Codex a subagent is a separate session for its commands
+    want = targets(tool, ti, cwd, cmds); who = sub if sub and prog in ("codex", "antigravity") and top == d.get("session_id") else top      # in Codex and Antigravity a subagent is a separate session for its commands
     for p in [cwd, os.environ.get("CLAUDE_PROJECT_DIR") or cwd, os.getcwd(), *want, *places(cmd, cmds, cwd)]:
         while not os.path.isdir(p):
             p = os.path.dirname(p) or cwd

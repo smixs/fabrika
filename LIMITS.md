@@ -5,6 +5,10 @@ There is no complete protection on your own machine: the agent runs as your user
 | Way around | What happens |
 |---|---|
 | Codex, where the project hooks were not approved in `/hooks` | Not held. Codex silently skips the hooks. `.df/df next` says “THE LOCK IS NOT WORKING”, `check` and `skip` refuse, the git hook and CI still work |
+| Antigravity, where our hook is switched off (`"enabled": false` in `.agents/hooks.json`) | Not held, and the program says nothing. `.df/df doctor` names the file at once. A minute and a half after the last call the hook saw, `.df/df next` says “THE LOCK IS NOT WORKING”, and `check` and `skip` refuse. CI is red as soon as the change has code in it. The git hook still works |
+| Antigravity on Windows | Hooks do not hold: it starts them through `cmd.exe`, and ours is written for sh. It works as a program without hooks, see below |
+| Antigravity: the human's word in the chat | Does not count: its log does not tell a human from `agy -p`. The human types `.df/df say` in their own terminal |
+| Antigravity: a notice that is not a refusal | Shown after a tool call and at the start of a turn. Before a call and at the end of a turn the program has no place for it, and it is lost. A refusal is never lost |
 | Code written by a command that does not look like a write (`python -c`, a patch from a stream, `cp`) | Not held at the moment of writing: honest commands would suffer. We find it by the facts right after the command, further writes are closed until `undo`, and CI is red |
 | A subagent or a child thread writes code while the main session is working | Found, but the owner of the debt may stay unknown (`?`). Undo works only by file name |
 | Codex: tools that the program does not show to hooks | Not held at the moment of writing. The next visible call finds the changed file |
@@ -20,11 +24,14 @@ There is no complete protection on your own machine: the agent runs as your user
 | A file of an unknown type without the executable bit | Not held: we say so in one line and let it through |
 | A long background command calls `.df/df check` itself | A false alarm, “THE LOCK IS NOT WORKING”: the hook has not seen a call for more than a minute and a half. Repeat `check` as an ordinary command |
 | The flag “the code under test is replaced” is dodged by an extra call of the real function inside the fake | Not held, the reviewer catches it. The reverse also happens: an honest helper with the same name gets a flag, and the reviewer writes “legitimate” |
+| A file over 600 lines grows in ordinary changes, in small commits that nobody reviews | We only say so, once per hundred lines. An ordinary change is counted from the last commit, so after the commit the flag is gone and nobody has to answer it. Work with gates and a release are counted from their start: there the whole growth is visible and needs an answer |
+| A large file is code in a data format, a style, a test, a migration, or lies in `generated`, `vendor` or `third_party` | No flag: we do not count the lines there |
+| A few very long lines instead of many, or ten files of 599 lines | No flag. The reviewer catches it |
 | The hook itself fails | Not held, we do not close the session. The git hook and CI hold |
 | A copy of the project in another folder without git | Not held, and we do not try: bringing the code back into the project is still a write |
 | Product code hidden in `deploy/` | Not held, the reviewer catches it |
 | An agent does big work as an ordinary change, or closes started work with a bare `init` | Not held: an ordinary change is always open. After 200 lines we give a hint, and closed work is visible in `.df/archive`. `df ship` will not release it without a review |
-| An agent's program without hooks (anything but Claude Code and Codex) | We do not hold code writes on the fly. The commit, CI and the release hold: keys, the review of critical code, the human's word. The script does not know who wrote the code there, so it marks the review as weak |
+| An agent's program without hooks (anything but Claude Code, Codex and Antigravity) | We do not hold code writes on the fly. The commit, CI and the release hold: keys, the review of critical code, the human's word. The script does not know who wrote the code there, so it marks the review as weak |
 | An agent without hooks opens a terminal and types `.df/df say` itself | We cannot tell it from the human |
 | Critical code written in words the script does not know | Not held: we look for the word in the whole changed function, but we miss a calculation without familiar words. Add the file to `.df/critical.txt` |
 | Critical code passed the review and the error stayed | We hold only the fact of the review and the commands the reviewer wrote down. On a training cash register one review out of three missed a lost receipt |
@@ -51,4 +58,4 @@ There is no complete protection on your own machine: the agent runs as your user
 | On Windows a file was changed to the same size and its modification time was set back | Not held: there is no real ctime there, and git does not see such an edit either |
 | On Windows the agent works through PowerShell | Partly: the debt, the commit and the push are held. We read the command as sh, so `Remove-Item` on a file of the gates is not recognized |
 
-Checked on macOS and on native Windows 11 with Git for Windows. Linux and Windows WSL have not been checked.
+Checked on macOS and on native Windows 11 with Git for Windows. Antigravity was checked as its command line program `agy` 1.6.7 on macOS, its desktop app and editor were not. Linux and Windows WSL have not been checked.

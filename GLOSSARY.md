@@ -13,7 +13,7 @@
 | Claim | “I am doing this task and these files now”, valid for a limited time. |
 | Call | A message to another agent. It can get lost. |
 | Break | A deliberate error in one place of the code. The tests must notice it, then the file is restored. |
-| Flag | There are fewer checks or they got weaker. A question to the reviewer, not a ban. |
+| Flag | There are fewer checks, they got weaker, or a code file over 600 lines is new or grew. A question to the reviewer, not a ban. |
 | Reviewer | An agent that did not write this code. |
 | Release | A version that `df ship` put live: its number, the previous number, whose word it was. |
 | Threshold | The number after which we roll back. Written down before the release. |

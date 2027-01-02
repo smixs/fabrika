@@ -4,7 +4,7 @@
 
 **Fabrika is a Dark Factory: a trust system for coding agents.** Agents write the code and prove that it works. You set the task and decide when to ship.
 
-The factory is made of runbooks, skills and hooks. It lives in your repository and works everywhere: Claude Code, Codex, bb, Orca, Herdr, Rex.
+The factory is made of runbooks, skills and hooks. It lives in your repository and works everywhere: Claude Code, Codex, Antigravity, bb, Orca, Herdr, Rex.
 
 **[Where to start](#where-to-start)**: say "fabrika" to your agent.
 
@@ -18,6 +18,7 @@ The factory is made of runbooks, skills and hooks. It lives in your repository a
 | "The logic is right" | walks through every state of a TLA+ model |
 | "The tests are green" | breaks the code on purpose and expects the test to turn red |
 | "I checked everything" | calls a second agent, who tries to break the program |
+| "One more small edit" | shows when a file over 600 lines keeps growing and asks the reviewer about it |
 | "You approved it" | looks for your words in the chat |
 | "It is live" | asks the server for its version and rolls back a broken release |
 | "I will not do it again" | turns a repeated mistake into a check that catches it |
@@ -48,7 +49,7 @@ git clone https://github.com/smixs/fabrika.git ~/fabrika
 cd my-project && python3 ~/fabrika/bin/df init
 ```
 
-Restart Claude Code. In Codex, open `/hooks` and approve the hooks.
+Restart Claude Code or Antigravity. In Codex, open `/hooks` and approve the hooks.
 
 On Windows you need Python and [Git for Windows](https://gitforwindows.org). Run the commands in Git Bash and write `python` instead of `python3`, and `python .df/df` instead of `.df/df`.
 

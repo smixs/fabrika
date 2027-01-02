@@ -115,6 +115,41 @@ class FlagsTest(unittest.TestCase):
         got = self.flags("ts", lambda r, t: (r.root / "e2e/outside.ts").unlink(), {**TS, "e2e/outside.ts": TS[T["ts"]]}, code=False)
         self.assertIn("the file was deleted", got[0])
 
+    def large(self, was, change):
+        """The large file flags: the files before, the change, no other code touched."""
+        return [x.split(": ", 1)[1] for x in self.flags("py", change, {**PY, **was}, code=False) if "large file" in x]
+
+    def test_large_file(self):
+        body = lambda n, name="x": "".join(f"{name}{i} = {i}\n" for i in range(n)); put = lambda f, text: lambda r, t: [r.write(x, text) for x in f.split()]; new = "new, 601 lines, over 600"
+        cases = (
+                ("new", {}, put("src/big.py", body(601)), "new, 601 lines, over 600"),
+                ("new in another language", {}, put("src/big.zig", body(601)), "new, 601 lines, over 600"),
+                ("grew", {"src/big.ts": body(700)}, put("src/big.ts", body(701)), "700 -> 701 lines, over 600"),
+                ("grew past the line", {"src/big.ts": body(590)}, put("src/big.ts", body(601)), "590 -> 601 lines, over 600"),
+                ("moved and grew", {"src/big.ts": body(700)}, lambda r, t: ((r.root / "src/big.ts").unlink(), r.write("lib/big.ts", body(720))), "700 -> 720 lines, over 600"),
+                ("exactly the line", {}, put("src/big.py", body(600)), ""),
+                ("same length", {"src/big.ts": body(700)}, put("src/big.ts", body(699) + "last = 1\n"), ""),
+                ("being split", {"src/big.ts": body(900)}, lambda r, t: (r.write("src/big.ts", body(650)), r.write("src/part.ts", body(250, "y"))), ""),
+                ("deleted", {"src/big.ts": body(900)}, lambda r, t: (r.root / "src/big.ts").unlink(), ""),
+                ("moved and grew past the line", {"src/big.ts": body(600)}, lambda r, t: ((r.root / "src/big.ts").unlink(), r.write("lib/big.ts", body(601))), "600 -> 601 lines, over 600"),
+                ("moved with a copy next to it", {"src/big.ts": body(1300)}, lambda r, t: ((r.root / "src/big.ts").rename(r.root / "src/huge.ts"), r.write("src/copy.ts", body(1300))), "new, 1300 lines, over 600"),
+                ("two moved", {"src/a.ts": body(1000), "src/b.ts": body(1100)}, lambda r, t: ((r.root / "src/a.ts").rename(r.root / "lib.ts"), (r.root / "src/b.ts").rename(r.root / "src/c.ts")), ""),
+                ("two alike moved, the first grew", {"old/a.py": body(1000), "old/b.py": body(1100)}, lambda r, t: ((r.root / "old").rename(r.root / "new"), r.write("new/a.py", body(1060))), "1000 -> 1060 lines, over 600"),
+                ("moved", {"src/big.ts": body(700)}, lambda r, t: (r.root / "src/big.ts").rename(r.root / "src/huge.ts"), ""),
+                ("not counted", {}, put("tests/test_big.py src/app.css bun.lock package-lock.json pnpm-lock.yaml go.sum db/migrations/0001.sql src/api.pb.go src/generated/api.ts notes.md", body(900)), ""),
+                ("only looks like a lock file", {}, put("src/deadlock.ts src/dead-lock.ts src/regenerated.ts", body(601)), [new] * 3))
+        with ThreadPoolExecutor(3) as pool:
+            for (name, _, _, want), got in zip(cases, pool.map(lambda c: self.large(c[1], c[2]), cases)):
+                with self.subTest(name):
+                    self.assertEqual([x.split("(")[1].rstrip(")") for x in got], want if isinstance(want, list) else [want] if want else [], got)
+
+    def test_large_file_is_told_once_per_hundred_lines(self):
+        repo = Repo(self); said = []
+        repo.open_short()
+        for n in (650, 651, 699, 700):
+            repo.pre(target="big.py", code=0); repo.write("big.py", "x = 1\n" * n); said.append("large file" in repo.post(target="big.py", code=0).stdout)
+        self.assertEqual(said, [True, False, False, True]); repo.git("add", "-A"); repo.git("commit", "-qm", "the turn is free")
+
     def test_flag_is_told_once_and_does_not_stop(self):
         repo = Repo(self); repo.write("test_result.py", "def test_a():\n    assert 1 == 1\n"); repo.git("add", "-A"); repo.git("commit", "--no-verify", "-qm", "test")
         repo.df("init", "feature", "Result line", code=0); repo.open_short()
